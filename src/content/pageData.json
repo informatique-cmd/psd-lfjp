@@ -2161,6 +2161,10 @@
       {
         "title": "Mise en œuvre, suivi & pilotage continu",
         "description": "Déployer les actions, en suivre l'avancement et ajuster en continu grâce aux retours du terrain et aux instances de gouvernance."
+      },
+      {
+        "title": "Nouvelle étape",
+        "description": "Description de l'étape méthodologique."
       }
     ],
     "commissionCard": {
@@ -3869,6 +3873,5 @@
       "isOfficial": true,
       "order": 5
     }
-  ],
-  "source": "admin_budget_dashboard"
+  ]
 }
