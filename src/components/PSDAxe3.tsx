@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import pageDataFile from '@/content/pageData.json';
 import { psdTimelineData } from '@/data/psdTimelineData';
 import { defaultPsdAxesData, type PsdAxesData } from '@/data/psdAxesData';
-import { slugifyActionSegment } from '@/data/actionPageData';
+import { normalizeActionSlug, slugify } from '@/data/actionPageData';
 import { useContentDraft } from '@/lib/contentDraft';
 import { usePublishedPageData } from '@/lib/publishedDataSync';
 import { GraduationCap, HandCoins, Laptop, Wifi, ChevronDown } from 'lucide-react';
@@ -312,7 +312,12 @@ const PSDAxe3 = () => {
     : (axisOverview.actionSections || []).map((sec) => ({
         title: sec.title,
         items: (sec.items || []).map((it) => {
-          const resolvedLink = it.link?.trim() || `/actions/${slugifyActionSegment(it.label)}`;
+          const trimmedLink = it.link?.trim();
+          const resolvedLink = trimmedLink
+            ? trimmedLink.startsWith('http')
+              ? trimmedLink
+              : normalizeActionSlug(trimmedLink)
+            : `/actions/${slugify(it.label)}`;
           return {
             content: <strong>{it.label}</strong>,
             link: resolvedLink,

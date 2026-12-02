@@ -34,20 +34,7 @@ import {
   X,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import {
-  Bar,
-  CartesianGrid,
-  Cell,
-  ComposedChart,
-  Legend,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import type { TooltipProps } from 'recharts';
-import type { NameType, ValueType } from 'recharts/types/component/DefaultTooltipContent';
+import CashflowBarChartCard from '@/components/budget/CashflowBarChartCard';
 import {
   defaultBudgetData,
   slugifyProject,
@@ -61,7 +48,7 @@ import { isContentDraftPreview } from '@/lib/contentDraft';
 
 const XOF_TO_EUR = 655.957;
 const YEARS = [2026, 2027, 2028, 2029, 2030];
-const EXTENDED_YEARS = [2026, 2027, 2028, 2029, 2030, 2031, 2032, 2033, 2034, 2035];
+const EXTENDED_YEARS = [2025, 2026, 2027, 2028, 2029, 2030, 2031, 2032, 2033, 2034, 2035];
 const DEFAULT_BASE_REVENUE = 1_203_146_500;
 
 export const getProjectIcon = (id: string, title?: string, className = 'w-3 h-3') => {
@@ -116,8 +103,8 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
 
   // Normalization: Ensure all projects have required interactive fields while preserving empty arrays []
   const normalizeProjects = useCallback((rawProjects?: BudgetProject[]): BudgetProject[] => {
-    const list = Array.isArray(rawProjects)
-      ? rawProjects
+    const list = !isStaleProjectList(rawProjects)
+      ? (rawProjects as BudgetProject[])
       : defaultBudgetData.projects;
 
     return list.map((p, idx) => {
@@ -170,7 +157,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
         isVariable: isVar,
         variableMin: varMin,
         variableMax: varMax,
-        startYear: Math.max(2026, Math.min(2035, startYear)),
+        startYear: Math.max(2025, Math.min(2035, startYear)),
         durationYears: Math.max(1, Math.min(10, durationYears)),
         totalCost: budgetVal,
         budget: budgetVal,
@@ -331,7 +318,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
   }, []);
 
   const updateProjectPeriod = useCallback((id: string, startYear: number, endYear: number) => {
-    const s = Math.max(2026, Math.min(2035, startYear));
+    const s = Math.max(2025, Math.min(2035, startYear));
     const e = Math.max(s, Math.min(2035, endYear));
     const duration = e - s + 1;
     setProjectsList((prev) =>
@@ -438,13 +425,15 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
 
   const computeBudgetSnapshot = useCallback(
     (projects: BudgetProject[], rates: Record<number, number>): BudgetData => {
+      const minStart = projects.reduce((min, p) => Math.min(min, p.startYear || 2026), 2026);
       const maxEnd = projects.reduce((max, p) => {
         const s = p.startYear || 2026;
         const d = p.durationYears || 1;
         return Math.max(max, s + d - 1);
       }, 2030);
+      const startYear = Math.max(2025, Math.min(2026, minStart));
       const endYear = Math.min(2035, Math.max(2030, maxEnd));
-      const years = Array.from({ length: endYear - 2026 + 1 }, (_, i) => 2026 + i);
+      const years = Array.from({ length: endYear - startYear + 1 }, (_, i) => startYear + i);
 
       let compoundTuition = baseRevenue;
       const timeline = years.map((year) => {
@@ -578,7 +567,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
   );
 
   const saveModalProject = useCallback((projectToSave: BudgetProject) => {
-    const s = Math.max(2026, Math.min(2035, projectToSave.startYear || 2026));
+    const s = Math.max(2025, Math.min(2035, projectToSave.startYear || 2026));
     const duration = Math.max(1, projectToSave.durationYears || 1);
     const e = Math.min(2035, s + duration - 1);
     const finalDuration = e - s + 1;
@@ -649,14 +638,16 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
   }, [normalizeProjects, persistBudgetSnapshot]);
 
   const calendarYears = useMemo(() => {
+    const minStart = projectsList.reduce((min, p) => Math.min(min, p.startYear || 2026), 2026);
     const maxEnd = projectsList.reduce((max, p) => {
       const s = p.startYear || 2026;
       const d = p.durationYears || 1;
       return Math.max(max, s + d - 1);
     }, 2030);
+    const startYear = Math.max(2025, Math.min(2026, minStart));
     const endYear = Math.min(2035, Math.max(2030, maxEnd));
-    const count = endYear - 2026 + 1;
-    return Array.from({ length: count }, (_, i) => 2026 + i);
+    const count = endYear - startYear + 1;
+    return Array.from({ length: count }, (_, i) => startYear + i);
   }, [projectsList]);
 
   const financialData = useMemo(() => {
@@ -764,33 +755,6 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
     showEditorControls,
     persistBudgetSnapshot,
   ]);
-
-  const CustomChartTooltip = ({ active, payload, label }: TooltipProps<ValueType, NameType>) => {
-    if (active && payload && payload.length) {
-      return (
-        <div className="rounded-xl border border-slate-200 bg-white/95 p-3.5 shadow-xl backdrop-blur-md">
-          <p className="text-xs font-bold uppercase tracking-wider text-slate-500 mb-1.5">Exercice {label}</p>
-          <div className="space-y-1.5 text-xs">
-            {payload.map((entry) => (
-              <div key={`${entry.name}-${entry.dataKey}`} className="flex items-center justify-between gap-4">
-                <span className="flex items-center gap-1.5 text-slate-600">
-                  <span
-                    className="h-2.5 w-2.5 rounded-full"
-                    style={{ backgroundColor: entry.color }}
-                  />
-                  {entry.name} :
-                </span>
-                <span className="font-mono font-bold text-slate-900">
-                  {formatCurrency(Number(entry.value ?? 0))}
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      );
-    }
-    return null;
-  };
 
   if (!isPrivileged || !showEditorControls) {
     return null;
@@ -1191,71 +1155,15 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
             </span>
           </div>
 
-          {/* 1. ComposedChart : Flux de Trésorerie Prévisionnel */}
-          <div className="bg-white rounded-xl shadow-xs border border-slate-200 p-5">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="font-bold text-slate-800 text-sm">
-                Flux de Trésorerie Prévisionnel ({currency === 'XOF' ? 'FCFA' : 'EUR'})
-              </h3>
-              <span className="text-xs text-slate-400">
-                Capacité vs Dépenses
-              </span>
-            </div>
-
-            <div className="h-72 w-full min-w-0 overflow-hidden" role="img" aria-label="Graphique des flux de trésorerie">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart
-                  data={financialData.timeline}
-                  margin={{ top: 15, right: 15, bottom: 15, left: 10 }}
-                >
-                  <CartesianGrid stroke="#f1f5f9" vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fill: '#64748b', fontSize: 12, fontWeight: 600 }}
-                    dy={8}
-                  />
-                  <YAxis
-                    tickFormatter={compactTickFormatter}
-                    axisLine={false}
-                    tickLine={false}
-                    tick={{ fill: '#64748b', fontSize: 11 }}
-                    width={65}
-                  />
-                  <Tooltip content={<CustomChartTooltip />} />
-                  <Legend
-                    verticalAlign="top"
-                    align="right"
-                    wrapperStyle={{ paddingBottom: '16px', fontSize: '12px' }}
-                  />
-
-                  <Line
-                    type="stepAfter"
-                    dataKey="investmentCapacity"
-                    name="Capacité d'Investissement"
-                    stroke="#10b981"
-                    strokeWidth={3}
-                    dot={{ r: 4, fill: '#10b981', strokeWidth: 2, stroke: '#fff' }}
-                  />
-
-                  <Bar
-                    dataKey="projectCosts"
-                    name="Dépenses Projets"
-                    radius={[4, 4, 0, 0]}
-                    barSize={38}
-                  >
-                    {financialData.timeline.map((entry, index) => (
-                      <Cell
-                        key={`cell-${index}`}
-                        fill={entry.projectCosts > entry.investmentCapacity ? '#ef4444' : '#3b82f6'}
-                      />
-                    ))}
-                  </Bar>
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
+          {/* 1. BarChart : Flux de trésorerie prévisionnel (Dépenses projets 2026–2030) */}
+          <CashflowBarChartCard
+            data={financialData.timeline.map((row) => ({
+              year: row.year,
+              depensesXOF: row.projectCosts,
+            }))}
+            currency={currency}
+            formatCurrency={formatCurrency}
+          />
 
           {/* 2. Table : Trésorerie Annuelle */}
           <div className="bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden">
@@ -1282,40 +1190,40 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
                     <th className="px-4 py-3 text-right">Cumul</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 font-mono">
+                <tbody className="divide-y divide-slate-100 tabular-nums">
                   {financialData.timeline.map((row) => (
                     <tr
                       key={row.year}
                       className="hover:bg-slate-50/80 transition-colors"
                       data-budget-year={row.year}
                     >
-                      <td className="px-4 py-3 font-sans font-bold text-slate-800">{row.label}</td>
-                      <td className="px-4 py-3 text-right text-slate-600">
+                      <td className="px-4 py-3 font-bold text-slate-800 whitespace-nowrap">{row.label}</td>
+                      <td className="px-4 py-3 text-right text-slate-600 whitespace-nowrap">
                         {formatCurrency(row.baseCapacity)}
                       </td>
                       <td
-                        className={`px-4 py-3 text-right font-semibold ${
+                        className={`px-4 py-3 text-right font-semibold whitespace-nowrap ${
                           row.feeRevenue < 0 ? 'text-red-500' : 'text-orange-600'
                         }`}
                       >
                         {row.feeRevenue > 0 ? '+' : ''}
                         {formatCurrency(row.feeRevenue)}
                       </td>
-                      <td className="px-4 py-3 text-right font-bold text-slate-900">
+                      <td className="px-4 py-3 text-right font-bold text-slate-900 whitespace-nowrap">
                         {formatCurrency(row.investmentCapacity)}
                       </td>
-                      <td className="px-4 py-3 text-right text-red-500 font-semibold">
+                      <td className="px-4 py-3 text-right text-red-500 font-semibold whitespace-nowrap">
                         {formatCurrency(row.projectCosts)}
                       </td>
                       <td
-                        className={`px-4 py-3 text-right font-bold ${
+                        className={`px-4 py-3 text-right font-bold whitespace-nowrap ${
                           row.balance >= 0 ? 'text-emerald-600' : 'text-red-500'
                         }`}
                       >
                         {formatCurrency(row.balance)}
                       </td>
                       <td
-                        className={`px-4 py-3 text-right font-semibold ${
+                        className={`px-4 py-3 text-right font-semibold whitespace-nowrap ${
                           row.accumulatedBalance >= 0 ? 'text-slate-600' : 'text-red-500'
                         }`}
                       >
@@ -1400,94 +1308,105 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
               </div>
             </div>
 
-            <div className="overflow-x-auto w-full -mx-1 px-1">
-              <div className="min-w-[320px]">
+            <div className="space-y-3">
+              {/* Header row: wide project column + flexible year grid */}
+              <div className="hidden sm:grid sm:grid-cols-[minmax(160px,200px)_1fr] items-center gap-3 pb-1.5 border-b border-slate-100">
+                <span className="text-xs font-semibold text-slate-500">Projet</span>
                 <div
-                  className="grid gap-1.5 mb-2 text-center"
+                  className="grid gap-1.5 text-center"
                   style={{ gridTemplateColumns: `repeat(${calendarYears.length}, minmax(0, 1fr))` }}
                 >
                   {calendarYears.map((y) => (
-                    <div key={y} className="text-xs font-bold text-slate-600 bg-slate-100/70 py-1 rounded">
+                    <div key={y} className="text-xs font-bold text-slate-600 bg-slate-100/80 py-1 rounded tabular-nums">
                       {y}
                     </div>
                   ))}
                 </div>
+              </div>
 
-                <div className="space-y-3 mb-4">
-                  {projectsList.map((project) => {
-                    const start = project.startYear || 2026;
-                    const duration = project.durationYears || 1;
-                    const end = start + duration - 1;
-                    const cost = Number(project.totalCost) || Number(project.budget) || 0;
-                    const annualSpend = duration > 0 ? Math.round(cost / duration) : cost;
+              <div className="divide-y divide-slate-100">
+                {projectsList.map((project) => {
+                  const start = project.startYear || 2026;
+                  const duration = project.durationYears || 1;
+                  const end = start + duration - 1;
+                  const cost = Number(project.totalCost) || Number(project.budget) || 0;
+                  const annualSpend = duration > 0 ? Math.round(cost / duration) : cost;
 
-                    return (
-                      <div
-                        key={project.id}
-                        className={`transition-opacity ${project.isActive ? 'opacity-100' : 'opacity-50 hover:opacity-75'}`}
-                      >
-                        <div className="flex items-center gap-2 mb-1 px-1">
-                          <div
-                            className={`w-2 h-2 rounded-full ${project.isActive ? 'bg-emerald-500' : 'bg-slate-300'}`}
-                          />
-                          <span className="text-xs font-semibold text-slate-800 truncate flex-1">
+                  return (
+                    <div
+                      key={project.id}
+                      className={`grid grid-cols-1 sm:grid-cols-[minmax(160px,200px)_1fr] items-center gap-2 sm:gap-3 py-2 transition-opacity ${
+                        project.isActive ? 'opacity-100' : 'opacity-50 hover:opacity-75'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2 min-w-[160px] max-w-[200px] sm:max-w-none">
+                        <div
+                          className={`mt-1 w-2 h-2 rounded-full shrink-0 ${project.isActive ? 'bg-emerald-500' : 'bg-slate-300'}`}
+                        />
+                        <div className="min-w-0">
+                          <span className="text-xs font-semibold text-slate-800 whitespace-normal leading-tight break-words block">
                             {project.name || project.title}
                           </span>
                           {!project.isActive && (
                             <span className="text-[10px] text-slate-400 italic">Inactif</span>
                           )}
                         </div>
-
-                        <div
-                          className="grid gap-1.5 h-8 bg-slate-50 rounded-md p-1 border border-slate-100"
-                          style={{ gridTemplateColumns: `repeat(${calendarYears.length}, minmax(0, 1fr))` }}
-                        >
-                          {calendarYears.map((y) => {
-                            const isActiveYear = project.isActive && y >= start && y <= end;
-                            let cellBg = 'bg-blue-500';
-                            if (project.category === 'equipment') cellBg = 'bg-orange-500';
-                            if (project.category === 'land') cellBg = 'bg-emerald-600';
-
-                            return (
-                              <div
-                                key={y}
-                                onClick={() => handleCalendarCellClick(project, y)}
-                                className={`relative flex items-center justify-center text-[10px] font-bold font-mono rounded cursor-pointer transition-all ${
-                                  isActiveYear
-                                    ? `${cellBg} text-white shadow-xs hover:brightness-110`
-                                    : 'hover:bg-slate-200/70 text-slate-300'
-                                }`}
-                                title={`${project.name || project.title} (${y}) : ${
-                                  isActiveYear ? formatCurrency(annualSpend) : 'Cliquer pour activer'
-                                }`}
-                              >
-                                {isActiveYear ? compactTickFormatter(annualSpend) : '·'}
-                              </div>
-                            );
-                          })}
-                        </div>
                       </div>
-                    );
-                  })}
-                </div>
 
-                <div className="mt-4 pt-3 border-t border-slate-100">
-                  <p className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
-                    Total annuel dépenses projets
-                  </p>
-                  <div
-                    className="grid gap-1.5 text-center"
-                    style={{ gridTemplateColumns: `repeat(${financialData.timeline.length}, minmax(0, 1fr))` }}
-                  >
-                    {financialData.timeline.map((row) => (
                       <div
-                        key={row.year}
-                        className="p-1.5 rounded-lg bg-slate-50 border border-slate-200/80 font-mono text-xs font-bold text-blue-700"
+                        className="grid gap-1.5 min-h-[32px] bg-slate-50 rounded-md p-1 border border-slate-100"
+                        style={{ gridTemplateColumns: `repeat(${calendarYears.length}, minmax(0, 1fr))` }}
                       >
-                        {compactTickFormatter(row.projectCosts)}
+                        {calendarYears.map((y) => {
+                          const isActiveYear = project.isActive && y >= start && y <= end;
+                          let cellBg = 'bg-blue-500';
+                          if (project.category === 'equipment') cellBg = 'bg-orange-500';
+                          if (project.category === 'land') cellBg = 'bg-emerald-600';
+
+                          return (
+                            <div
+                              key={y}
+                              onClick={() => handleCalendarCellClick(project, y)}
+                              className={`relative flex items-center justify-center px-1 py-1 text-[10px] font-bold tabular-nums rounded cursor-pointer transition-all ${
+                                isActiveYear
+                                  ? `${cellBg} text-white shadow-xs hover:brightness-110`
+                                  : 'hover:bg-slate-200/70 text-slate-300'
+                              }`}
+                              title={`${project.name || project.title} (${y}) : ${
+                                isActiveYear ? formatCurrency(annualSpend) : 'Cliquer pour activer'
+                              }`}
+                            >
+                              {isActiveYear ? compactTickFormatter(annualSpend) : '·'}
+                            </div>
+                          );
+                        })}
                       </div>
-                    ))}
-                  </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="mt-3 rounded-xl border border-dashed border-slate-200 bg-slate-50/90 p-3 space-y-2">
+                <p className="text-xs font-bold text-slate-800">
+                  Total annuel (tous les projets)
+                </p>
+                <div
+                  className="grid gap-1.5 text-center"
+                  style={{ gridTemplateColumns: `repeat(${financialData.timeline.length}, minmax(0, 1fr))` }}
+                >
+                  {financialData.timeline.map((row) => (
+                    <div
+                      key={row.year}
+                      className="p-2 rounded-lg bg-white border border-slate-200/80 shadow-2xs"
+                    >
+                      <span className="block text-[10px] font-semibold text-slate-500 tabular-nums">
+                        {row.year}
+                      </span>
+                      <span className="block text-xs font-bold text-emerald-700 tabular-nums whitespace-nowrap">
+                        {compactTickFormatter(row.projectCosts)}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>

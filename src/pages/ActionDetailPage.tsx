@@ -34,7 +34,7 @@ import {
   YAxis,
 } from 'recharts';
 import pageDataFile from '@/content/pageData.json';
-import { defaultPsdAxesData, type PsdAxesData } from '@/data/psdAxesData';
+import { defaultPsdAxesData, type PsdAxesData, type PsdAxisKey } from '@/data/psdAxesData';
 import {
   normalizeActionSlug,
   resolveActionPage,
@@ -48,6 +48,12 @@ import { usePrivilegedAccess } from '@/lib/authAccess';
 import { sanitizeActionPages } from '@/lib/pageDataSanitizer';
 
 const XOF_TO_EUR = 655.957;
+const AXIS_SHORT_LABELS: Record<PsdAxisKey, string> = {
+  axe1: 'Axe 1 · Bien-être',
+  axe2: 'Axe 2 · Ouverture',
+  axe3: 'Axe 3 · Innovation',
+  axe4: 'Axe 4 · Réussite',
+};
 const STATUS_OPTIONS: ActionPageIndicator['status'][] = [
   'Planifié',
   'En cours',
@@ -205,11 +211,11 @@ const ActionDetailPage: React.FC<ActionDetailPageProps> = ({ overrideSlug }) => 
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                onClick={() => navigate('/plan-strategique')}
+                onClick={() => navigate(`/plan-strategique?axe=${currentPage.axisKey}`)}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-semibold backdrop-blur-xs transition cursor-pointer"
               >
                 <ArrowLeft className="w-3.5 h-3.5" />
-                <span>Retour au plan stratégique</span>
+                <span>Retour à {AXIS_SHORT_LABELS[currentPage.axisKey] || 'l’axe'}</span>
               </button>
               <button
                 type="button"
@@ -716,6 +722,7 @@ const ActionDetailPage: React.FC<ActionDetailPageProps> = ({ overrideSlug }) => 
                           <th className="p-2">Indicateur</th>
                           <th className="p-2 w-24">Actuel</th>
                           <th className="p-2 w-24">Cible</th>
+                          <th className="p-2 w-16">Unité</th>
                           <th className="p-2 w-32">Statut</th>
                           <th className="p-2 text-right w-12">Suppr.</th>
                         </tr>
@@ -759,6 +766,18 @@ const ActionDetailPage: React.FC<ActionDetailPageProps> = ({ overrideSlug }) => 
                                   saveActionPage({ ...currentPage, indicators: next });
                                 }}
                                 className="h-7 text-xs font-semibold text-emerald-700 bg-white"
+                              />
+                            </td>
+                            <td className="p-1.5">
+                              <Input
+                                value={ind.unit}
+                                onChange={(e) => {
+                                  const next = currentPage.indicators.map((it, i) =>
+                                    i === idx ? { ...it, unit: e.target.value || '%' } : it
+                                  );
+                                  saveActionPage({ ...currentPage, indicators: next });
+                                }}
+                                className="h-7 text-xs bg-white text-center"
                               />
                             </td>
                             <td className="p-1.5">

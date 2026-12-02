@@ -3,7 +3,6 @@ import { Link } from 'react-router-dom';
 import {
   AlertTriangle,
   ArrowUpRight,
-  BarChart3,
   Building2,
   Calendar,
   CalendarClock,
@@ -20,16 +19,7 @@ import {
   Wind,
   Waves,
 } from 'lucide-react';
-import {
-  Bar,
-  CartesianGrid,
-  ComposedChart,
-  Line,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import CashflowBarChartCard from '@/components/budget/CashflowBarChartCard';
 import {
   defaultBudgetData,
   getProjectDetailLink,
@@ -41,23 +31,75 @@ import { isContentDraftPreview } from '@/lib/contentDraft';
 import { usePublishedPageData } from '@/lib/publishedDataSync';
 
 const XOF_TO_EUR = 655.957;
-const YEARS = [2026, 2027, 2028, 2029, 2030];
 const ANEFE_GRANT = 89_999_998;
 
 export interface BudgetCadreVieInfrastructuresProps {
   onDataChange?: (data: BudgetData) => void;
 }
 
-export const getProjectCardStyle = (id: string, title?: string) => {
+export const getProjectCardStyle = (id: string, title?: string, color?: string) => {
   const s = `${id} ${title || ''}`.toLowerCase();
-  if (s.includes('clim')) return { bg: 'bg-[#F0F7FD]', border: 'border-[#CCE3FD]', barColor: 'bg-sky-500' };
-  if (s.includes('couv') || s.includes('sport')) return { bg: 'bg-[#FEF7EC]', border: 'border-[#FCE6CA]', barColor: 'bg-emerald-500' };
-  if (s.includes('terrain') || s.includes('foncier')) return { bg: 'bg-[#F2FAF4]', border: 'border-[#D3EEDC]', barColor: 'bg-emerald-500' };
-  if (s.includes('cantine') || s.includes('restauration')) return { bg: 'bg-[#FFF5ED]', border: 'border-[#FDDBC5]', barColor: 'bg-sky-500' };
-  if (s.includes('solaire') || s.includes('solar')) return { bg: 'bg-[#F2FAF4]', border: 'border-[#D3EEDC]', barColor: 'bg-sky-500' };
-  if (s.includes('piscine') || s.includes('pool')) return { bg: 'bg-[#F0F7FD]', border: 'border-[#CCE3FD]', barColor: 'bg-emerald-500' };
-  if (s.includes('extension')) return { bg: 'bg-[#F4F3FC]', border: 'border-[#DBD7F7]', barColor: 'bg-sky-500' };
-  return { bg: 'bg-[#F8FAFC]', border: 'border-[#E2E8F0]', barColor: 'bg-blue-500' };
+  if (s.includes('clim')) {
+    return {
+      bg: 'bg-gradient-to-br from-sky-100/90 to-sky-50/70',
+      border: 'border-sky-200/80',
+      barColor: 'bg-[#005BAC]/80',
+    };
+  }
+  if (s.includes('couv') || s.includes('sport')) {
+    return {
+      bg: 'bg-gradient-to-br from-amber-100/85 to-orange-50/70',
+      border: 'border-amber-200/80',
+      barColor: 'bg-emerald-500/85',
+    };
+  }
+  if (s.includes('terrain') || s.includes('foncier')) {
+    return {
+      bg: 'bg-gradient-to-br from-lime-100/85 to-emerald-50/70',
+      border: 'border-emerald-200/80',
+      barColor: 'bg-emerald-500/85',
+    };
+  }
+  if (s.includes('cantine') || s.includes('restauration')) {
+    return {
+      bg: 'bg-gradient-to-br from-orange-100/85 to-amber-50/70',
+      border: 'border-orange-200/80',
+      barColor: 'bg-[#005BAC]/80',
+    };
+  }
+  if (s.includes('solaire') || s.includes('solar')) {
+    return {
+      bg: 'bg-gradient-to-br from-emerald-100/85 to-teal-50/70',
+      border: 'border-emerald-200/80',
+      barColor: 'bg-[#005BAC]/80',
+    };
+  }
+  if (s.includes('piscine') || s.includes('pool')) {
+    return {
+      bg: 'bg-gradient-to-br from-cyan-100/85 to-sky-50/70',
+      border: 'border-cyan-200/80',
+      barColor: 'bg-emerald-500/85',
+    };
+  }
+  if (s.includes('extension')) {
+    return {
+      bg: 'bg-gradient-to-br from-indigo-100/85 to-blue-50/70',
+      border: 'border-indigo-200/80',
+      barColor: 'bg-[#005BAC]/80',
+    };
+  }
+  if (color && color.includes('from-')) {
+    return {
+      bg: `bg-gradient-to-br ${color}`,
+      border: 'border-slate-200/90',
+      barColor: 'bg-[#005BAC]/80',
+    };
+  }
+  return {
+    bg: 'bg-gradient-to-br from-slate-100/80 to-white',
+    border: 'border-slate-200/90',
+    barColor: 'bg-[#005BAC]/80',
+  };
 };
 
 export const getProjectIcon = (id: string, title?: string, className = 'w-4 h-4') => {
@@ -140,12 +182,12 @@ export const BudgetCadreVieInfrastructures: React.FC<BudgetCadreVieInfrastructur
 
   const formatCurrency = useCallback(
     (amountInXOF?: number | null): string => {
-      const num = typeof amountInXOF === 'number' && Number.isFinite(amountInXOF) ? amountInXOF : 0;
+      const num = typeof amountInXOF === 'number' && Number.isFinite(amountInXOF) ? Math.round(amountInXOF) : 0;
       if (currency === 'EUR') {
         const val = Math.round(num / XOF_TO_EUR);
-        return `${val.toLocaleString('fr-FR').replace(/\s/g, ' ')} €`;
+        return `${val.toLocaleString('fr-FR').replace(/\u202F|\u00A0/g, ' ')} €`;
       }
-      return `${num.toLocaleString('fr-FR').replace(/\s/g, ' ')} FCFA`;
+      return `${num.toLocaleString('fr-FR').replace(/\u202F|\u00A0/g, ' ')} FCFA`;
     },
     [currency]
   );
@@ -155,6 +197,24 @@ export const BudgetCadreVieInfrastructures: React.FC<BudgetCadreVieInfrastructur
     return list.filter((p) => p && p.isActive !== false);
   }, [budgetData]);
 
+  const groupedProjects = useMemo(() => {
+    const sorted = activeProjects
+      .slice()
+      .sort((a, b) => (a.startYear || 2026) - (b.startYear || 2026));
+
+    const groups: { year: number; items: BudgetProject[] }[] = [];
+    sorted.forEach((project) => {
+      const year = project.startYear || 2026;
+      const existing = groups.find((g) => g.year === year);
+      if (existing) {
+        existing.items.push(project);
+      } else {
+        groups.push({ year, items: [project] });
+      }
+    });
+    return groups;
+  }, [activeProjects]);
+
   const totalInvestment = useMemo(() => {
     return activeProjects.reduce(
       (sum, p) => sum + (Number(p.totalCost) || Number(p.budget) || 0),
@@ -163,59 +223,103 @@ export const BudgetCadreVieInfrastructures: React.FC<BudgetCadreVieInfrastructur
   }, [activeProjects]);
 
   const calendarYears = useMemo(() => {
+    const minStart = activeProjects.reduce((min, p) => {
+      const s = p.startYear || 2026;
+      return Math.min(min, s);
+    }, 2026);
     const maxEnd = activeProjects.reduce((max, p) => {
       const s = p.startYear || 2026;
       const d = p.durationYears || 1;
       return Math.max(max, s + d - 1);
     }, 2030);
+    const startYear = Math.max(2025, Math.min(2026, minStart));
     const endYear = Math.min(2035, Math.max(2030, maxEnd));
-    const count = endYear - 2026 + 1;
-    return Array.from({ length: count }, (_, i) => 2026 + i);
+    const count = endYear - startYear + 1;
+    return Array.from({ length: count }, (_, i) => startYear + i);
   }, [activeProjects]);
 
   const timelineData = useMemo(() => {
-    const tl = budgetData.financialTimeline && budgetData.financialTimeline.length > 0
-      ? budgetData.financialTimeline
-      : defaultBudgetData.financialTimeline;
+    const tl =
+      budgetData.financialTimeline && budgetData.financialTimeline.length > 0
+        ? budgetData.financialTimeline
+        : defaultBudgetData.financialTimeline;
 
     return calendarYears.map((year) => {
-      const row = tl.find((r) => Number(r.year) === year) || {
-        year,
-        capacite: 54_000_000,
-        leviers: 70_042_377,
-        recettesTotales: 124_042_377,
-        depenses: 0,
-      };
+      const row = tl.find((r) => Number(r.year) === year);
+      const baseCapXOF =
+        row && typeof row.capacite === 'number'
+          ? Number(row.capacite)
+          : year === 2026
+            ? 43_000_000
+            : year === 2027
+              ? 37_000_000
+              : year === 2028
+                ? 62_000_000
+                : 54_000_000;
+      const leviersXOF =
+        row && typeof row.leviers === 'number'
+          ? Number(row.leviers)
+          : year === 2026
+            ? 64_969_911
+            : year < 2026
+              ? 0
+              : 70_042_377;
+      const recettesXOF =
+        row && typeof row.recettesTotales === 'number'
+          ? Number(row.recettesTotales)
+          : baseCapXOF + leviersXOF;
 
-      let annualExpenses = 0;
+      let annualExpensesXOF = 0;
       activeProjects.forEach((p) => {
         const start = p.startYear || 2026;
         const duration = p.durationYears || 1;
         const end = start + duration - 1;
         if (year >= start && year <= end) {
-          annualExpenses += Math.round(
+          annualExpensesXOF += Math.round(
             (Number(p.totalCost) || Number(p.budget) || 0) / duration
           );
         }
       });
 
-      const capacity = Number(row.recettesTotales) || (Number(row.capacite) + Number(row.leviers));
+      const soldeXOF = recettesXOF - annualExpensesXOF;
+      const convert = (val: number) => (currency === 'EUR' ? Math.round(val / XOF_TO_EUR) : val);
 
       return {
         year: year.toString(),
         yearNum: year,
-        capacite: currency === 'EUR' ? Math.round(capacity / XOF_TO_EUR) : capacity,
-        depenses: currency === 'EUR' ? Math.round(annualExpenses / XOF_TO_EUR) : annualExpenses,
-        capaciteXOF: capacity,
-        depensesXOF: annualExpenses,
+        capaciteBase: convert(baseCapXOF),
+        leviers: convert(leviersXOF),
+        recettesTotales: convert(recettesXOF),
+        depenses: convert(annualExpensesXOF),
+        solde: convert(soldeXOF),
+        baseCapXOF,
+        leviersXOF,
+        capaciteXOF: recettesXOF,
+        depensesXOF: annualExpensesXOF,
+        soldeXOF,
       };
     });
   }, [calendarYears, budgetData, activeProjects, currency]);
 
+  const annualProjectTotals = useMemo(() => {
+    return calendarYears.map((year) => {
+      let total = 0;
+      activeProjects.forEach((p) => {
+        const s = p.startYear || 2026;
+        const d = p.durationYears || 1;
+        const e = s + d - 1;
+        if (year >= s && year <= e) {
+          total += Math.round((Number(p.totalCost) || Number(p.budget) || 0) / d);
+        }
+      });
+      return { year, total };
+    });
+  }, [calendarYears, activeProjects]);
+
   // La capacité officielle du plan stratégique est bornée sur les 5 exercices 2026–2030 (685 139 418 FCFA)
   const annualCashFlowTotal = useMemo(() => {
     return timelineData
-      .filter((r) => r.yearNum <= 2030)
+      .filter((r) => r.yearNum >= 2026 && r.yearNum <= 2030)
       .reduce((sum, r) => sum + r.capaciteXOF, 0);
   }, [timelineData]);
 
@@ -227,319 +331,287 @@ export const BudgetCadreVieInfrastructures: React.FC<BudgetCadreVieInfrastructur
     return Math.max(0, totalInvestment - totalCapacity);
   }, [totalInvestment, totalCapacity]);
 
+  const cashflowChartData = useMemo(
+    () =>
+      timelineData.map((row) => ({
+        year: row.yearNum,
+        depensesXOF: row.depensesXOF,
+      })),
+    [timelineData]
+  );
+
   return (
-    <div className="w-full space-y-6">
-      {/* Header Card matching https://psd-lfjp.netlify.app/budget-cadre-vie-infrastructures */}
-      <div className="rounded-2xl border border-slate-200/80 bg-white p-5 sm:p-7 shadow-xs">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-5">
-          <div className="space-y-1.5">
-            <p className="text-xs font-bold text-[#005BAC] tracking-wider uppercase">
-              CADRE DE VIE & INFRASTRUCTURES
-            </p>
-            <h1 className="text-2xl sm:text-3xl font-playfair font-bold text-slate-900 tracking-tight">
-              Budget d'amélioration
-            </h1>
-            <p className="text-xs sm:text-sm text-slate-600 max-w-2xl leading-relaxed">
-              Vue synthétique des investissements, flux de trésorerie et leviers de financement sur {calendarYears[0]}–{calendarYears[calendarYears.length - 1]}.
-            </p>
+    <section className="w-full space-y-8">
+      {/* Header Card aligned with Netlify reference */}
+      <div className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 md:flex-row md:items-center md:justify-between md:p-5">
+        <div className="space-y-1">
+          <p className="text-xs font-semibold uppercase tracking-wide text-[#005BAC]">
+            Cadre de vie &amp; infrastructures
+          </p>
+          <h2 className="text-xl sm:text-2xl font-playfair font-bold text-slate-900">
+            Budget d’amélioration
+          </h2>
+          <p className="text-sm text-slate-600">
+            Vue synthétique des investissements, flux de trésorerie et leviers de financement sur{' '}
+            {calendarYears[0]}–{calendarYears[calendarYears.length - 1]}.
+          </p>
+        </div>
+
+        <div className="flex w-full flex-col items-stretch gap-2.5 text-sm sm:flex-row sm:items-center sm:justify-end md:w-auto">
+          <div className="inline-flex items-center gap-2 self-start rounded-full bg-[#005BAC]/10 px-3 py-1.5 text-xs font-semibold text-[#005BAC] sm:self-auto">
+            <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>Données indicatives – à affiner avec les budgets annuels</span>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3">
-            <div className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#EBF3FC] text-[#005BAC] text-xs font-medium border border-blue-100">
-              <Info className="w-3.5 h-3.5 shrink-0" />
-              <span>Données indicatives – à affiner avec les budgets annuels</span>
+          <div className="flex flex-col items-stretch gap-1 sm:items-end">
+            <div className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-1.5 py-1 text-xs font-semibold text-slate-700 shadow-xs">
+              <button
+                type="button"
+                onClick={() => setCurrency('XOF')}
+                aria-pressed={currency === 'XOF'}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 transition cursor-pointer ${
+                  currency === 'XOF'
+                    ? 'bg-[#005BAC] text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <Coins className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>FCFA</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setCurrency('EUR')}
+                aria-pressed={currency === 'EUR'}
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 transition cursor-pointer ${
+                  currency === 'EUR'
+                    ? 'bg-[#005BAC] text-white shadow-xs'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <Euro className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Euros</span>
+              </button>
             </div>
-            <div className="flex flex-col items-end">
-              <div className="inline-flex items-center rounded-full bg-slate-100 p-1 border border-slate-200">
-                <button
-                  type="button"
-                  onClick={() => setCurrency('XOF')}
-                  className={`flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-full transition-all cursor-pointer ${
-                    currency === 'XOF'
-                      ? 'bg-[#005BAC] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Coins className="w-3.5 h-3.5" />
-                  <span>FCFA</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCurrency('EUR')}
-                  className={`flex items-center gap-1.5 px-3 py-1 text-xs font-bold rounded-full transition-all cursor-pointer ${
-                    currency === 'EUR'
-                      ? 'bg-[#005BAC] text-white shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <Euro className="w-3.5 h-3.5" />
-                  <span>Euros</span>
-                </button>
-              </div>
-              <span className="text-[10px] text-slate-400 mt-1">
-                Montants affichés en {currency === 'XOF' ? 'franc CFA (FCFA)' : 'Euros (€)'}
-              </span>
-            </div>
+            <p className="text-left text-[11px] font-medium text-slate-500 sm:text-right" aria-live="polite">
+              Montants affichés en {currency === 'XOF' ? 'franc CFA (FCFA)' : 'euros (€)'}
+            </p>
           </div>
         </div>
       </div>
 
-      {/* 3 Executive Summary KPI Cards matching Netlify capture */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 sm:gap-5">
+      {/* 3 Executive Summary KPI Cards matching Netlify */}
+      <div className="grid gap-5 sm:grid-cols-2 xl:grid-cols-3">
         {/* Card 1: INVESTISSEMENT TOTAL */}
-        <div className="rounded-2xl p-5 sm:p-6 bg-[#EAF8F0] border border-[#C5ECD6] flex items-start justify-between shadow-2xs">
-          <div>
-            <p className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-              INVESTISSEMENT TOTAL
-            </p>
-            <p className="text-xl sm:text-2xl lg:text-3xl font-bold font-playfair text-slate-900 tracking-tight whitespace-nowrap mt-2">
-              {formatCurrency(totalInvestment)}
-            </p>
-          </div>
-          <div className="p-2.5 rounded-xl bg-white text-[#107C41] shadow-2xs shrink-0">
-            <PiggyBank className="w-5 h-5" />
+        <div className="relative overflow-hidden rounded-2xl border border-emerald-200/80 bg-gradient-to-br from-emerald-50 to-teal-50/60 p-5 shadow-xs">
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1.5 min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Investissement total
+              </p>
+              <p className="text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                {formatCurrency(totalInvestment)}
+              </p>
+            </div>
+            <span className="rounded-xl bg-white/85 p-2.5 text-emerald-700 shadow-xs shrink-0">
+              <PiggyBank className="h-5 w-5" aria-hidden="true" />
+            </span>
           </div>
         </div>
 
         {/* Card 2: MANQUE À GAGNER / BESOIN DE FINANCEMENT */}
-        <div className="rounded-2xl p-5 sm:p-6 bg-[#FFF6E9] border border-[#FFE2BC] flex items-start justify-between shadow-2xs">
-          <div>
-            <p className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-              MANQUE À GAGNER / BESOIN DE FINANCEMENT À L'HORIZON 2030
-            </p>
-            <p className="text-xl sm:text-2xl lg:text-3xl font-bold font-playfair text-slate-900 tracking-tight whitespace-nowrap mt-2">
-              {formatCurrency(fundingGap)}
-            </p>
-          </div>
-          <div className="p-2.5 rounded-xl bg-white text-[#C9510C] shadow-2xs shrink-0">
-            <AlertTriangle className="w-5 h-5" />
+        <div className="relative overflow-hidden rounded-2xl border border-amber-200/80 bg-gradient-to-br from-amber-50 to-orange-50/60 p-5 shadow-xs">
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1.5 min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Manque à gagner / besoin de financement à l&apos;horizon 2030
+              </p>
+              <p className="text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                {formatCurrency(fundingGap)}
+              </p>
+            </div>
+            <span className="rounded-xl bg-white/85 p-2.5 text-amber-700 shadow-xs shrink-0">
+              <AlertTriangle className="h-5 w-5" aria-hidden="true" />
+            </span>
           </div>
         </div>
 
         {/* Card 3: CAPACITÉ TOTALE ESTIMÉE */}
-        <div className="rounded-2xl p-5 sm:p-6 bg-[#EEF6FE] border border-[#CCE3FD] flex items-start justify-between shadow-2xs">
-          <div>
-            <p className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
-              CAPACITÉ TOTALE ESTIMÉE (BUDGET + ANEFE + ÉCOLAGES)
-            </p>
-            <p className="text-xl sm:text-2xl lg:text-3xl font-bold font-playfair text-slate-900 tracking-tight whitespace-nowrap mt-2">
-              {formatCurrency(totalCapacity)}
-            </p>
-          </div>
-          <div className="p-2.5 rounded-xl bg-white text-[#005BAC] shadow-2xs shrink-0">
-            <Coins className="w-5 h-5" />
+        <div className="relative overflow-hidden rounded-2xl border border-sky-200/80 bg-gradient-to-br from-sky-50 to-blue-50/60 p-5 shadow-xs sm:col-span-2 xl:col-span-1">
+          <div className="flex items-start justify-between gap-3">
+            <div className="space-y-1.5 min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                Capacité totale estimée (budget + ANEFE + écolages)
+              </p>
+              <p className="text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                {formatCurrency(totalCapacity)}
+              </p>
+            </div>
+            <span className="rounded-xl bg-white/85 p-2.5 text-[#005BAC] shadow-xs shrink-0">
+              <Coins className="h-5 w-5" aria-hidden="true" />
+            </span>
           </div>
         </div>
       </div>
 
-      {/* Lower Two-Column Section: Projets (Left) + Analyse Financière & Tables (Right) */}
+      {/* Main Two-Column Financial Layout: Projets (4 cols) + Analyse & Calendrier (8 cols) */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Column: Projets (7 ou 8 projets clés) */}
-        <div className="lg:col-span-5 space-y-4">
-          <div className="flex items-center justify-between pb-2 border-b border-slate-200">
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-bold text-slate-900">Projets</h2>
-              <span className="text-xs text-slate-500 font-medium">
-                {activeProjects.length} projets clés
-              </span>
-            </div>
+        {/* Left Column: Projets */}
+        <div className="lg:col-span-4 space-y-4">
+          <div className="flex items-center justify-between pb-1">
+            <h3 className="text-lg font-bold text-slate-900">Projets</h3>
+            <span className="text-xs font-semibold text-slate-500">
+              {activeProjects.length} {activeProjects.length > 1 ? 'projets clés' : 'projet clé'}
+            </span>
           </div>
 
-          <div className="space-y-3">
-            {activeProjects
-              .slice()
-              .sort((a, b) => (a.startYear || 2026) - (b.startYear || 2026))
-              .map((project, idx, arr) => {
-                const cost = Number(project.totalCost) || Number(project.budget) || 0;
-                const prev = arr[idx - 1];
-                const showYearMarker = !prev || prev.startYear !== project.startYear;
-                const style = getProjectCardStyle(project.id, project.title);
+          <div className="space-y-5">
+            {groupedProjects.map(({ year, items }) => (
+              <div key={year} className="space-y-3">
+                <div className="flex items-center gap-2 text-xs font-semibold uppercase text-slate-500">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700">
+                    <Clock className="h-3.5 w-3.5 text-[#005BAC]" aria-hidden="true" />
+                    {year}
+                  </span>
+                  <span className="h-px flex-1 bg-slate-200" aria-hidden="true" />
+                </div>
 
-                return (
-                  <React.Fragment key={project.id}>
-                    {showYearMarker && (
-                      <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500 pt-1 pb-0.5">
-                        <div className="w-5 h-5 rounded-full bg-slate-200/80 flex items-center justify-center text-slate-600">
-                          <Clock className="w-3 h-3" />
-                        </div>
-                        <span>{project.startYear || 2026}</span>
-                      </div>
-                    )}
+                {items.map((project) => {
+                  const cost = Number(project.totalCost) || Number(project.budget) || 0;
+                  const style = getProjectCardStyle(project.id, project.title, project.color);
+                  const effectiveLink =
+                    project.link && project.link.trim()
+                      ? project.link.trim()
+                      : getProjectDetailLink(project);
+                  const isLinkVisible = project.showLink !== false && Boolean(effectiveLink);
+                  const periodLabel =
+                    project.period ||
+                    `${project.startYear || 2026}${
+                      (project.durationYears || 1) > 1
+                        ? ` – ${(project.startYear || 2026) + (project.durationYears || 1) - 1}`
+                        : ''
+                    }`;
 
-                    <div
-                      className={`p-4 rounded-2xl border ${style.bg} ${style.border} shadow-2xs transition-all space-y-2`}
-                    >
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0 flex-1">
-                          <h3 className="font-bold text-sm text-slate-900 leading-snug">
+                  const cardBody = (
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex-1 min-w-0 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <h4 className="text-[15px] font-bold text-slate-900 leading-snug">
                             {project.title}
-                          </h3>
+                          </h4>
+                          <span className="inline-flex items-center gap-1 rounded-full bg-white/85 px-2.5 py-0.5 text-[11px] font-semibold text-[#005BAC] border border-white/60">
+                            <Calendar className="h-3 w-3 shrink-0" aria-hidden="true" />
+                            <span>{periodLabel}</span>
+                          </span>
                         </div>
 
-                        {(() => {
-                          const effectiveLink = project.link && project.link.trim() ? project.link.trim() : getProjectDetailLink(project);
-                          const isLinkVisible = project.showLink !== false && Boolean(effectiveLink);
+                        {Boolean(project.description && project.description.trim()) && (
+                          <p className="text-xs sm:text-[13px] text-slate-700 leading-relaxed">
+                            {project.description}
+                          </p>
+                        )}
 
-                          return isLinkVisible ? (
-                            <Link
-                              to={effectiveLink}
-                              aria-label={`Consulter la fiche détaillée de ${project.title}`}
-                              className="w-7 h-7 rounded-lg bg-white border border-slate-200/80 shadow-xs flex items-center justify-center text-slate-700 hover:text-french-blue hover:border-slate-300 transition-colors shrink-0 cursor-pointer"
-                            >
-                              <ArrowUpRight className="w-3.5 h-3.5" />
-                            </Link>
-                          ) : (
-                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-[#1E293B] text-white shrink-0">
-                              Lien à venir
-                            </span>
-                          );
-                        })()}
-                      </div>
-
-                      <div className="flex items-center gap-1 text-[11px] font-medium text-[#005BAC]">
-                        <Calendar className="w-3 h-3 shrink-0" />
-                        <span>
-                          {project.period || `${project.startYear || 2026} – ${(project.startYear || 2026) + (project.durationYears || 1) - 1}`}
-                        </span>
-                      </div>
-
-                      {Boolean(project.description && project.description.trim()) && (
-                        <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed">
-                          {project.description}
-                        </p>
-                      )}
-
-                      <div className="pt-1">
-                        <span className="text-xs sm:text-sm font-bold text-[#0A6C74] font-mono whitespace-nowrap block">
+                        <p className="pt-0.5 text-sm font-bold text-emerald-700 tabular-nums whitespace-nowrap">
                           {formatCurrency(cost)}
-                        </span>
+                        </p>
                       </div>
+
+                      {isLinkVisible && (
+                        <span
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-xl bg-white/90 text-slate-600 border border-slate-200/70 shadow-xs transition group-hover:bg-[#005BAC]/10 group-hover:text-[#005BAC] shrink-0"
+                          aria-hidden="true"
+                        >
+                          <ArrowUpRight className="h-4 w-4" />
+                        </span>
+                      )}
                     </div>
-                  </React.Fragment>
-                );
-              })}
+                  );
+
+                  return isLinkVisible ? (
+                    <Link
+                      key={project.id}
+                      to={effectiveLink}
+                      aria-label={`Consulter la fiche détaillée de ${project.title}`}
+                      className={`group block rounded-2xl border ${style.border} ${style.bg} p-4 sm:p-5 shadow-xs transition duration-150 hover:-translate-y-0.5 hover:shadow-md`}
+                    >
+                      {cardBody}
+                    </Link>
+                  ) : (
+                    <div
+                      key={project.id}
+                      className={`rounded-2xl border ${style.border} ${style.bg} p-4 sm:p-5 shadow-xs`}
+                    >
+                      {cardBody}
+                    </div>
+                  );
+                })}
+              </div>
+            ))}
           </div>
         </div>
 
-        {/* Right Column: 4 Stacked Sections matching Netlify */}
-        <div className="lg:col-span-7 space-y-6">
-          {/* Section 1: Analyse Financière - Flux de trésorerie prévisionnel */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
+        {/* Right Column: 4 Stacked Sections (8 cols on desktop for generous table & calendar width) */}
+        <div className="lg:col-span-8 space-y-6 min-w-0">
+          {/* Section 1: Flux de trésorerie prévisionnel (BarChart Dépenses projets 2026–2030) */}
+          <CashflowBarChartCard
+            data={cashflowChartData}
+            currency={currency}
+            formatCurrency={formatCurrency}
+          />
+
+          {/* Section 2: Trésorerie annuelle */}
+          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
               <div>
-                <p className="text-[11px] font-bold text-[#005BAC] tracking-wider uppercase">
-                  ANALYSE FINANCIÈRE
-                </p>
-                <h2 className="text-base font-bold text-slate-900">
-                  Flux de trésorerie prévisionnel ({currency === 'XOF' ? 'XOF' : 'EUR'})
-                </h2>
+                <h3 className="text-lg font-bold text-slate-900">Trésorerie annuelle</h3>
+                <p className="text-xs text-slate-500">Recettes, dépenses et soldes annuels</p>
               </div>
-              <div className="p-2 rounded-lg bg-blue-50 text-[#005BAC]">
-                <BarChart3 className="w-5 h-5" />
+              <div className="w-7 h-7 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-200 shrink-0">
+                <Check className="w-4 h-4 stroke-[2.5]" aria-hidden="true" />
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
-              <span className="font-medium text-slate-500">Capacité vs Dépenses</span>
-              <div className="flex items-center gap-4">
-                <span className="inline-flex items-center gap-1.5 text-[11px]">
-                  <span className="w-3 h-3 rounded-full bg-emerald-600" />
-                  <span>Capacité d'Investissement</span>
-                </span>
-                <span className="inline-flex items-center gap-1.5 text-[11px]">
-                  <span className="w-3 h-3 rounded-sm bg-red-500" />
-                  <span>Dépenses Projets</span>
-                </span>
-              </div>
-            </div>
-
-            <div className="h-64 sm:h-72 w-full min-w-0" role="img" aria-label="Graphique des flux de trésorerie">
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={timelineData} margin={{ top: 10, right: 10, left: 10, bottom: 20 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                  <XAxis dataKey="year" tick={{ fill: '#64748B', fontSize: 12 }} />
-                  <YAxis
-                    tick={{ fill: '#64748B', fontSize: 11 }}
-                    tickFormatter={(val: number) => {
-                      if (currency === 'EUR') return `${Math.round(val / 1000)}k€`;
-                      return `${Math.round(val / 1_000_000)}M`;
-                    }}
-                  />
-                  <Tooltip
-                    formatter={(val: number, name: string) => [
-                      formatCurrency(currency === 'EUR' ? val * XOF_TO_EUR : val),
-                      name === 'capacite' ? "Capacité d'Investissement" : 'Dépenses Projets',
-                    ]}
-                    labelFormatter={(lbl) => `Exercice budgétaire ${lbl}`}
-                  />
-                  <Bar dataKey="depenses" fill="#EF4444" radius={[6, 6, 0, 0]} name="Dépenses Projets" maxBarSize={48} />
-                  <Line
-                    type="monotone"
-                    dataKey="capacite"
-                    stroke="#059669"
-                    strokeWidth={3}
-                    dot={{ r: 5, fill: '#059669', stroke: '#FFFFFF', strokeWidth: 2 }}
-                    name="Capacité d'Investissement"
-                  />
-                </ComposedChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
-
-          {/* Section 2: Table Trésorerie annuelle */}
-          <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs overflow-hidden space-y-3">
-            <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <div>
-                <h3 className="font-bold text-slate-900 text-sm sm:text-base">Trésorerie annuelle</h3>
-                <p className="text-xs text-slate-400">Recettes, dépenses et soldes annuels</p>
-              </div>
-              <div className="w-6 h-6 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center border border-emerald-200 shrink-0">
-                <Check className="w-3.5 h-3.5 stroke-[2.5]" />
-              </div>
-            </div>
-
-            <div className="overflow-x-auto -mx-2 px-2">
-              <table className="w-full text-xs text-left border-collapse min-w-[540px]">
-                <thead>
-                  <tr className="border-b border-slate-100 text-[10px] text-slate-400 font-semibold uppercase tracking-wider">
-                    <th className="py-2.5 px-3">Année</th>
-                    <th className="py-2.5 px-3 text-right">Capacité (base)</th>
-                    <th className="py-2.5 px-3 text-right">Leviers écolages</th>
-                    <th className="py-2.5 px-3 text-right font-bold text-slate-700">Recettes totales</th>
-                    <th className="py-2.5 px-3 text-right text-red-500">Dépenses projets</th>
-                    <th className="py-2.5 px-3 text-right">Solde</th>
+            <div className="overflow-x-auto rounded-xl border border-slate-100">
+              <table className="w-full divide-y divide-slate-100 text-xs sm:text-sm text-left border-collapse">
+                <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+                  <tr>
+                    <th className="px-3.5 py-2.5 font-semibold">Année</th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">Capacité (base)</th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">Leviers écolages</th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold text-slate-700">
+                      Recettes totales
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold text-rose-600">
+                      Dépenses projets
+                    </th>
+                    <th className="px-3.5 py-2.5 text-right font-semibold">Solde</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-100 font-mono">
+                <tbody className="divide-y divide-slate-100 bg-white">
                   {timelineData.map((row) => {
-                    const tlMatch = budgetData.financialTimeline?.find((r) => Number(r.year) === row.yearNum);
-                    const baseCapXOF = Number(tlMatch?.capacite) || (row.yearNum === 2026 ? 43_000_000 : row.yearNum === 2027 ? 37_000_000 : row.yearNum === 2028 ? 62_000_000 : 54_000_000);
-                    const leviersXOF = Number(tlMatch?.leviers) || (row.yearNum === 2026 ? 64_969_911 : 70_042_377);
-                    const recettesXOF = row.capaciteXOF;
-                    const depensesXOF = row.depensesXOF;
-                    const soldeXOF = recettesXOF - depensesXOF;
-
+                    const isPositive = row.soldeXOF >= 0;
                     return (
-                      <tr key={row.year} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="py-2.5 px-3 font-sans font-bold text-slate-800">{row.year}</td>
-                        <td className="py-2.5 px-3 text-right text-slate-600">
-                          {formatCurrency(baseCapXOF)}
+                      <tr key={row.year} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="px-3.5 py-2.5 font-bold text-slate-900 tabular-nums">
+                          {row.year}
                         </td>
-                        <td className="py-2.5 px-3 text-right text-slate-600">
-                          {formatCurrency(leviersXOF)}
+                        <td className="px-3.5 py-2.5 text-right text-slate-700 tabular-nums whitespace-nowrap">
+                          {formatCurrency(row.baseCapXOF)}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-bold text-slate-900">
-                          {formatCurrency(recettesXOF)}
+                        <td className="px-3.5 py-2.5 text-right text-slate-700 tabular-nums whitespace-nowrap">
+                          {formatCurrency(row.leviersXOF)}
                         </td>
-                        <td className="py-2.5 px-3 text-right text-red-500 font-semibold">
-                          {formatCurrency(depensesXOF)}
+                        <td className="px-3.5 py-2.5 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                          {formatCurrency(row.capaciteXOF)}
+                        </td>
+                        <td className="px-3.5 py-2.5 text-right font-medium text-rose-600 tabular-nums whitespace-nowrap">
+                          {formatCurrency(row.depensesXOF)}
                         </td>
                         <td
-                          className={`py-2.5 px-3 text-right font-bold ${
-                            soldeXOF >= 0 ? 'text-emerald-600' : 'text-red-500'
+                          className={`px-3.5 py-2.5 text-right font-bold tabular-nums whitespace-nowrap ${
+                            isPositive ? 'text-emerald-700' : 'text-rose-600'
                           }`}
                         >
-                          {formatCurrency(soldeXOF)}
+                          {formatCurrency(row.soldeXOF)}
                         </td>
                       </tr>
                     );
@@ -549,51 +621,78 @@ export const BudgetCadreVieInfrastructures: React.FC<BudgetCadreVieInfrastructur
             </div>
           </div>
 
-          {/* Section 3: Calendrier des dépenses (Gantt Schedule) */}
+          {/* Section 3: Calendrier des dépenses (Full Legibility, Zero Truncation, No Forced Scroll) */}
           <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-              <h3 className="font-bold text-slate-900 text-sm sm:text-base">Calendrier des dépenses</h3>
-              <div className="p-1.5 rounded-lg bg-blue-50 text-french-blue">
-                <CalendarClock className="w-4 h-4" />
+              <h3 className="text-lg font-bold text-slate-900">Calendrier des dépenses</h3>
+              <div className="p-2 rounded-xl bg-blue-50 text-[#005BAC] shrink-0">
+                <CalendarClock className="h-5 w-5" aria-hidden="true" />
               </div>
             </div>
 
-            <div className="overflow-x-auto -mx-2 px-2">
-              <div className="min-w-[540px] space-y-2.5">
-                {/* Year Header Row */}
-                <div className="grid grid-cols-12 gap-2 text-xs font-semibold text-slate-400 pb-2 border-b border-slate-100">
-                  <div className="col-span-5 text-slate-500 font-medium">Projet</div>
-                  <div className="col-span-7 grid" style={{ gridTemplateColumns: `repeat(${calendarYears.length}, minmax(0, 1fr))` }}>
-                    {calendarYears.map((y) => (
-                      <div key={y} className="text-center text-[11px] font-bold text-slate-600">
-                        {y}
-                      </div>
-                    ))}
-                  </div>
+            <div className="space-y-3">
+              {/* Header Row */}
+              <div className="hidden sm:grid sm:grid-cols-[minmax(160px,200px)_1fr] items-center gap-4 pb-2 border-b border-slate-100 text-xs font-semibold text-slate-500">
+                <span>Projet</span>
+                <div
+                  className="grid gap-2"
+                  style={{ gridTemplateColumns: `repeat(${calendarYears.length}, minmax(0, 1fr))` }}
+                >
+                  {calendarYears.map((y) => (
+                    <span key={y} className="text-center font-bold text-slate-600 tabular-nums">
+                      {y}
+                    </span>
+                  ))}
                 </div>
+              </div>
 
-                {/* Project Rows */}
-                {activeProjects.map((p) => {
-                  const pStart = p.startYear || 2026;
-                  const pDuration = p.durationYears || 1;
+              {/* Project Rows */}
+              <div className="divide-y divide-slate-100/80">
+                {activeProjects.map((project, index) => {
+                  const pStart = project.startYear || 2026;
+                  const pDuration = project.durationYears || 1;
                   const pEnd = pStart + pDuration - 1;
-                  const style = getProjectCardStyle(p.id, p.title);
+                  const totalCost = Number(project.totalCost) || Number(project.budget) || 0;
+                  const annualCost = Math.round(totalCost / pDuration);
+                  const barTone = index % 2 === 0 ? 'bg-[#005BAC]/80' : 'bg-emerald-500/85';
 
                   return (
-                    <div key={p.id} className="grid grid-cols-12 gap-2 items-center text-xs py-1">
-                      <div className="col-span-5 truncate text-slate-700 font-medium pr-2" title={p.title}>
-                        {p.title}
+                    <div
+                      key={project.id}
+                      className="grid grid-cols-1 sm:grid-cols-[minmax(160px,200px)_1fr] items-center gap-2 sm:gap-4 py-2.5"
+                    >
+                      <div className="min-w-[160px] max-w-[200px] sm:max-w-none text-sm font-semibold text-slate-800 whitespace-normal leading-tight break-words">
+                        {project.title}
                       </div>
-                      <div className="col-span-7 grid gap-1.5 items-center" style={{ gridTemplateColumns: `repeat(${calendarYears.length}, minmax(0, 1fr))` }}>
+
+                      <div
+                        className="grid gap-2 items-center"
+                        style={{
+                          gridTemplateColumns: `repeat(${calendarYears.length}, minmax(0, 1fr))`,
+                        }}
+                      >
                         {calendarYears.map((y) => {
                           const isActiveThisYear = y >= pStart && y <= pEnd;
                           return (
-                            <div key={y} className="h-4 flex items-center justify-center">
-                              {isActiveThisYear ? (
-                                <div className={`h-2.5 w-full rounded-full ${style.barColor} opacity-90`} />
-                              ) : (
-                                <div className="h-0.5 w-full bg-slate-100 rounded-full" />
-                              )}
+                            <div
+                              key={y}
+                              className="flex flex-col items-center gap-1"
+                              title={
+                                isActiveThisYear
+                                  ? `${project.title} (${y}) : ${formatCurrency(annualCost)}`
+                                  : `${project.title} (${y}) : aucune dépense`
+                              }
+                            >
+                              <span className="sm:hidden text-[10px] font-semibold text-slate-500 tabular-nums">
+                                {y}
+                              </span>
+                              <div className="relative h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                                {isActiveThisYear && (
+                                  <div
+                                    className={`absolute inset-0 rounded-full ${barTone}`}
+                                  />
+                                )}
+                              </div>
                             </div>
                           );
                         })}
@@ -601,39 +700,42 @@ export const BudgetCadreVieInfrastructures: React.FC<BudgetCadreVieInfrastructur
                     </div>
                   );
                 })}
+              </div>
 
-                {/* Summary Box: Total annuel (dépenses projets) */}
-                <div className="mt-4 rounded-xl bg-slate-50/80 border border-slate-200/80 p-3.5 space-y-2">
-                  <p className="text-xs font-semibold text-slate-700">
-                    Total annuel (dépenses projets)
-                  </p>
-                  <div className="grid" style={{ gridTemplateColumns: `repeat(${calendarYears.length}, minmax(0, 1fr))` }}>
-                    {calendarYears.map((y) => {
-                      let yearTotal = 0;
-                      activeProjects.forEach((p) => {
-                        const s = p.startYear || 2026;
-                        const d = p.durationYears || 1;
-                        const e = s + d - 1;
-                        if (y >= s && y <= e) {
-                          yearTotal += Math.round((Number(p.totalCost) || Number(p.budget) || 0) / d);
+              {/* Summary Row: Total annuel (tous les projets) */}
+              <div className="mt-2 rounded-xl border border-dashed border-slate-200 bg-slate-50/90 p-3.5 space-y-2.5">
+                <p className="text-sm font-bold text-slate-900">
+                  Total annuel (tous les projets)
+                </p>
+                <div
+                  className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2"
+                  style={
+                    calendarYears.length > 5
+                      ? {
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(115px, 1fr))',
                         }
-                      });
-                      return (
-                        <div key={y} className="text-center px-1">
-                          <p className="text-[10px] text-slate-400 font-medium">{y}</p>
-                          <p className="text-xs font-bold text-[#0A6C74] font-mono whitespace-nowrap">
-                            {formatCurrency(yearTotal)}
-                          </p>
-                        </div>
-                      );
-                    })}
-                  </div>
+                      : undefined
+                  }
+                >
+                  {annualProjectTotals.map(({ year, total }) => (
+                    <div
+                      key={year}
+                      className="flex flex-col items-center justify-center rounded-lg border border-slate-200/70 bg-white px-2.5 py-2 text-center shadow-2xs"
+                    >
+                      <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 tabular-nums">
+                        {year}
+                      </span>
+                      <span className="mt-0.5 text-xs sm:text-[13px] font-bold text-emerald-700 tabular-nums whitespace-nowrap">
+                        {formatCurrency(total)}
+                      </span>
+                    </div>
+                  ))}
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Section 4: Évolution des écolages */}
+          {/* Section 4: Évolution des écolages (Centered Netlify Card) */}
           {(() => {
             const baseRev = Number(budgetData.tuitionBaseRevenue) || 1_203_146_500;
             const simRows =
@@ -646,60 +748,67 @@ export const BudgetCadreVieInfrastructures: React.FC<BudgetCadreVieInfrastructur
                 : simRows.reduce((sum, r) => sum + (Number(r.revenue) || 0), 0);
 
             return (
-              <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-xs max-w-xl space-y-3">
-                <div className="flex items-center justify-between pb-2 border-b border-slate-100">
-                  <div>
-                    <h3 className="font-bold text-slate-900 text-sm sm:text-base">Évolution des écolages</h3>
-                    <p className="text-xs text-slate-400">
-                      Base revenus : {formatCurrency(baseRev)}
-                    </p>
+              <div className="flex justify-center pt-1">
+                <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-5 shadow-xs space-y-3">
+                  <div className="flex items-center justify-between pb-2 border-b border-slate-100">
+                    <div>
+                      <h3 className="text-lg font-bold text-slate-900">Évolution des écolages</h3>
+                      <p className="text-xs font-medium text-slate-600 mt-0.5">
+                        Base revenus :{' '}
+                        <span className="font-bold text-slate-900 tabular-nums">
+                          {formatCurrency(baseRev)}
+                        </span>
+                      </p>
+                    </div>
+                    <div className="p-2 rounded-xl bg-emerald-50 text-emerald-600 shrink-0">
+                      <Sprout className="h-5 w-5" aria-hidden="true" />
+                    </div>
                   </div>
-                  <div className="p-1.5 rounded-lg bg-emerald-50 text-emerald-600">
-                    <Sprout className="w-4 h-4" />
-                  </div>
-                </div>
 
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs text-left border-collapse">
-                    <thead>
-                      <tr className="border-b border-slate-100 text-[10px] text-slate-400 font-semibold uppercase tracking-wider">
-                        <th className="py-2 px-3">Année</th>
-                        <th className="py-2 px-3 text-center">Augmentation</th>
-                        <th className="py-2 px-3 text-right">Recette suppl.</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 font-mono">
-                      {simRows.map((row) => (
-                        <tr key={row.year} className="hover:bg-slate-50/70 transition-colors">
-                          <td className="py-2 px-3 font-sans font-bold text-slate-800">{row.year}</td>
-                          <td className="py-2 px-3 text-center text-slate-600 font-sans">
-                            {Number(row.increase) || 0} %
-                          </td>
-                          <td className="py-2 px-3 text-right font-bold text-[#107C41]">
-                            +{formatCurrency(Number(row.revenue) || 0)}
-                          </td>
+                  <div className="overflow-hidden rounded-xl border border-slate-100">
+                    <table className="min-w-full divide-y divide-slate-100 text-xs sm:text-sm text-left">
+                      <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+                        <tr>
+                          <th className="px-4 py-2.5 font-semibold">Année</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">Augmentation</th>
+                          <th className="px-4 py-2.5 text-right font-semibold">Recette suppl.</th>
                         </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100 bg-white">
+                        {simRows.map((row) => (
+                          <tr key={row.year} className="hover:bg-slate-50/80 transition-colors">
+                            <td className="px-4 py-2.5 font-bold text-slate-900 tabular-nums">
+                              {row.year}
+                            </td>
+                            <td className="px-4 py-2.5 text-right text-slate-700 tabular-nums">
+                              {Number(row.increase) || 0}%
+                            </td>
+                            <td className="px-4 py-2.5 text-right font-bold text-emerald-700 tabular-nums whitespace-nowrap">
+                              {formatCurrency(Number(row.revenue) || 0)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
 
-                <div className="rounded-xl bg-[#EAF8F0] border border-[#C5ECD6] p-3 flex items-center justify-between text-xs">
-                  <span className="font-medium text-slate-700">Cumul généré (2026-2030)</span>
-                  <span className="font-bold text-[#107C41] font-mono text-sm">
-                    {formatCurrency(cumulativeExtra)}
-                  </span>
-                </div>
+                  <div className="flex items-center justify-between rounded-xl bg-emerald-50 border border-emerald-200/70 px-4 py-3 text-sm font-semibold text-emerald-800">
+                    <span>Cumul généré (2026–2030)</span>
+                    <span className="font-bold tabular-nums whitespace-nowrap">
+                      {formatCurrency(cumulativeExtra)}
+                    </span>
+                  </div>
 
-                <p className="text-[11px] text-slate-400 leading-relaxed italic">
-                  Hypothèses de recettes complémentaires intégrées à la trajectoire budgétaire 2026–2030.
-                </p>
+                  <p className="text-xs text-slate-500 leading-relaxed">
+                    Hypothèses de recettes complémentaires intégrées à la trajectoire budgétaire 2026–2030.
+                  </p>
+                </div>
               </div>
             );
           })()}
         </div>
       </div>
-    </div>
+    </section>
   );
 };
 

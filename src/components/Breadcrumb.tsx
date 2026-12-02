@@ -74,13 +74,20 @@ const BreadcrumbNav = () => {
     };
   }
 
+  let extraAxisAncestor: { path: string; name: string } | null = null;
   if (!currentRoute) {
+    const axesData = (pageData?.psdAxesData as PsdAxesData) || defaultPsdAxesData;
     const resolvedAction = resolveActionPage(
       (pageData?.actionPages as ActionPagesMap) || {},
-      (pageData?.psdAxesData as PsdAxesData) || defaultPsdAxesData,
+      axesData,
       currentPath
     );
     if (resolvedAction) {
+      const axisMeta = axesData[resolvedAction.axisKey];
+      extraAxisAncestor = {
+        path: `/plan-strategique?axe=${resolvedAction.axisKey}`,
+        name: axisMeta?.shortTitle || resolvedAction.axisKey.toUpperCase(),
+      };
       currentRoute = {
         name: resolvedAction.title,
         parent: '/plan-strategique',
@@ -110,6 +117,10 @@ const BreadcrumbNav = () => {
     }
 
     parentPath = parentRoute.parent;
+  }
+
+  if (extraAxisAncestor) {
+    ancestors.push(extraAxisAncestor);
   }
 
   return (

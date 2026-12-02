@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import pageDataFile from '@/content/pageData.json';
 import { psdTimelineData } from '@/data/psdTimelineData';
 import { defaultPsdAxesData, type PsdAxesData } from '@/data/psdAxesData';
-import { slugifyActionSegment } from '@/data/actionPageData';
+import { normalizeActionSlug, slugify } from '@/data/actionPageData';
 import { useContentDraft } from '@/lib/contentDraft';
 import { usePublishedPageData } from '@/lib/publishedDataSync';
 import { Link } from 'react-router-dom';
@@ -281,7 +281,12 @@ const PSDAxe1 = () => {
     : (axisOverview.actionSections || []).map((sec) => ({
         title: sec.title,
         items: (sec.items || []).map((it) => {
-          const resolvedLink = it.link?.trim() || `/actions/${slugifyActionSegment(it.label)}`;
+          const trimmedLink = it.link?.trim();
+          const resolvedLink = trimmedLink
+            ? trimmedLink.startsWith('http')
+              ? trimmedLink
+              : normalizeActionSlug(trimmedLink)
+            : `/actions/${slugify(it.label)}`;
           return {
             content: <strong>{it.label}</strong>,
             link: resolvedLink,
@@ -435,17 +440,33 @@ const PSDAxe1 = () => {
                             </span>
                             <span aria-hidden="true" className={separatorClassName} />
                           </div>
-                          <Link
-                            to={item.link}
-                            className={linkClassName}
-                            aria-label={item.linkAriaLabel ?? 'En savoir plus'}
-                          >
-                            <IconComponent
-                              className={`h-4 w-4 ${isHighlighted ? 'text-amber-600' : ''}`}
-                              aria-hidden="true"
-                            />
-                            <span>En savoir plus</span>
-                          </Link>
+                          {item.link.startsWith('http') ? (
+                            <a
+                              href={item.link}
+                              className={linkClassName}
+                              aria-label={item.linkAriaLabel ?? 'En savoir plus'}
+                              target="_blank"
+                              rel="noreferrer noopener"
+                            >
+                              <IconComponent
+                                className={`h-4 w-4 ${isHighlighted ? 'text-amber-600' : ''}`}
+                                aria-hidden="true"
+                              />
+                              <span>En savoir plus</span>
+                            </a>
+                          ) : (
+                            <Link
+                              to={item.link}
+                              className={linkClassName}
+                              aria-label={item.linkAriaLabel ?? 'En savoir plus'}
+                            >
+                              <IconComponent
+                                className={`h-4 w-4 ${isHighlighted ? 'text-amber-600' : ''}`}
+                                aria-hidden="true"
+                              />
+                              <span>En savoir plus</span>
+                            </Link>
+                          )}
                         </div>
                       </li>
                     );
