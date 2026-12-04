@@ -1450,8 +1450,8 @@
   },
   "budgetData": {
     "summaryCards": {
-      "totalInvestment": 790000000,
-      "fundingGap": 104860582,
+      "totalInvestment": 775000000,
+      "fundingGap": 89860582,
       "estimatedCapacity": 685139418
     },
     "projects": [
@@ -1587,25 +1587,6 @@
         "color": "from-indigo-100 to-indigo-50",
         "link": "/projets/projet-extension-phase-1",
         "showLink": false
-      },
-      {
-        "id": "proj-1796412403163",
-        "title": "Construction de salle",
-        "name": "Construction de salle",
-        "category": "infra",
-        "description": "",
-        "period": "2027 – 2030",
-        "budget": 15000000,
-        "totalCost": 15000000,
-        "startYear": 2027,
-        "durationYears": 4,
-        "isActive": true,
-        "isVariable": true,
-        "variableMin": 7500000,
-        "variableMax": 35000000,
-        "color": "from-blue-100 to-indigo-50",
-        "link": "/projets/construction-de-salle",
-        "showLink": false
       }
     ],
     "financialTimeline": [
@@ -1622,32 +1603,32 @@
         "capacite": 37000000,
         "leviers": 70042377,
         "recettesTotales": 107042377,
-        "depenses": 130416667,
-        "solde": -23374290
+        "depenses": 126666667,
+        "solde": -19624290
       },
       {
         "year": 2028,
         "capacite": 62000000,
         "leviers": 70042377,
         "recettesTotales": 132042377,
-        "depenses": 160416667,
-        "solde": -28374290
+        "depenses": 156666667,
+        "solde": -24624290
       },
       {
         "year": 2029,
         "capacite": 54000001,
         "leviers": 70042377,
         "recettesTotales": 124042378,
-        "depenses": 160416667,
-        "solde": -36374289
+        "depenses": 156666667,
+        "solde": -32624289
       },
       {
         "year": 2030,
         "capacite": 54000000,
         "leviers": 70042377,
         "recettesTotales": 124042377,
-        "depenses": 203750000,
-        "solde": -79707623
+        "depenses": 200000000,
+        "solde": -75957623
       }
     ],
     "tuitionSimulations": [
@@ -1738,17 +1719,6 @@
         "end": 2030,
         "annualSpend": {
           "2030": 200000000
-        }
-      },
-      {
-        "project": "Construction de salle",
-        "start": 2027,
-        "end": 2030,
-        "annualSpend": {
-          "2027": 3750000,
-          "2028": 3750000,
-          "2029": 3750000,
-          "2030": 3750000
         }
       }
     ],
