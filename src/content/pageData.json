@@ -1450,8 +1450,8 @@
   },
   "budgetData": {
     "summaryCards": {
-      "totalInvestment": 830000000,
-      "fundingGap": 144860582,
+      "totalInvestment": 775000000,
+      "fundingGap": 89860582,
       "estimatedCapacity": 685139418
     },
     "projects": [
@@ -1587,44 +1587,6 @@
         "color": "from-indigo-100 to-indigo-50",
         "link": "/projets/projet-extension-phase-1",
         "showLink": false
-      },
-      {
-        "id": "proj-1796227620161",
-        "title": "TESTER",
-        "name": "TESTER",
-        "category": "infra",
-        "description": "reeee",
-        "period": "2030 – 2031",
-        "budget": 50000000,
-        "totalCost": 50000000,
-        "startYear": 2030,
-        "durationYears": 2,
-        "isActive": true,
-        "isVariable": true,
-        "variableMin": 25000000,
-        "variableMax": 75000000,
-        "color": "from-blue-100 to-indigo-50",
-        "link": "/projets/tester",
-        "showLink": true
-      },
-      {
-        "id": "proj-1796227836113",
-        "title": "new",
-        "name": "new",
-        "category": "equipment",
-        "description": "",
-        "period": "2030 – 2033",
-        "budget": 5000000,
-        "totalCost": 5000000,
-        "startYear": 2030,
-        "durationYears": 4,
-        "isActive": true,
-        "isVariable": true,
-        "variableMin": 2500000,
-        "variableMax": 25000000,
-        "color": "from-sky-100 to-sky-50",
-        "link": "/projets/new",
-        "showLink": true
       }
     ],
     "financialTimeline": [
@@ -1665,32 +1627,8 @@
         "capacite": 54000000,
         "leviers": 70042377,
         "recettesTotales": 124042377,
-        "depenses": 226250000,
-        "solde": -102207623
-      },
-      {
-        "year": 2031,
-        "capacite": 54000000,
-        "leviers": 70042377,
-        "recettesTotales": 124042377,
-        "depenses": 26250000,
-        "solde": 97792377
-      },
-      {
-        "year": 2032,
-        "capacite": 54000000,
-        "leviers": 70042377,
-        "recettesTotales": 124042377,
-        "depenses": 1250000,
-        "solde": 122792377
-      },
-      {
-        "year": 2033,
-        "capacite": 54000000,
-        "leviers": 70042377,
-        "recettesTotales": 124042377,
-        "depenses": 1250000,
-        "solde": 122792377
+        "depenses": 200000000,
+        "solde": -75957623
       }
     ],
     "tuitionSimulations": [
@@ -1781,26 +1719,6 @@
         "end": 2030,
         "annualSpend": {
           "2030": 200000000
-        }
-      },
-      {
-        "project": "TESTER",
-        "start": 2030,
-        "end": 2031,
-        "annualSpend": {
-          "2030": 25000000,
-          "2031": 25000000
-        }
-      },
-      {
-        "project": "new",
-        "start": 2030,
-        "end": 2033,
-        "annualSpend": {
-          "2030": 1250000,
-          "2031": 1250000,
-          "2032": 1250000,
-          "2033": 1250000
         }
       }
     ],
@@ -2073,5 +1991,6 @@
       "isOfficial": true,
       "order": 5
     }
-  ]
+  ],
+  "source": "admin_budget_dashboard"
 }
