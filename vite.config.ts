@@ -3,18 +3,16 @@ import react from "@vitejs/plugin-react-swc";
 import path from "path";
 import fs from "fs";
 import { exec } from "child_process";
-import { componentTagger } from "lovable-tagger";
 
 // https://vitejs.dev/config/
-export default defineConfig(({ mode }) => ({
+export default defineConfig(() => ({
   server: {
     host: "0.0.0.0",
     port: 3000,
+    hmr: false,
   },
   plugins: [
     react(),
-    mode === 'development' &&
-    componentTagger(),
     {
       name: "api-handlers",
       configureServer(server) {

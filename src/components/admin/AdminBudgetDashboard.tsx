@@ -21,7 +21,6 @@ import {
   Pencil,
   PiggyBank,
   Plus,
-  RefreshCw,
   Sun,
   Trash2,
   Trees,
@@ -628,15 +627,6 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
     toast.success('Projet supprimé du budget.');
   }, [editingProject, feeRates, persistBudgetSnapshot]);
 
-  const resetAllToDefaults = useCallback(() => {
-    const defaultProjects = normalizeProjects(defaultBudgetData.projects);
-    const defaultRates = { 2026: 5.4, 2027: 0.4, 2028: 0.0, 2029: 0.0, 2030: 0.0 };
-    setProjectsList(defaultProjects);
-    setFeeRates(defaultRates);
-    persistBudgetSnapshot(defaultProjects, defaultRates);
-    toast.success('Données budgétaires réinitialisées aux valeurs officielles.');
-  }, [normalizeProjects, persistBudgetSnapshot]);
-
   const calendarYears = useMemo(() => {
     const minStart = projectsList.reduce((min, p) => Math.min(min, p.startYear || 2026), 2026);
     const maxEnd = projectsList.reduce((max, p) => {
@@ -774,7 +764,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
           </span>
           <span className="text-xs text-slate-400 hidden sm:inline">•</span>
           <span className="text-xs text-emerald-700 font-semibold bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-            Données officielles LFJP (775 M FCFA)
+            Données officielles LFJP
           </span>
         </div>
 
@@ -792,17 +782,6 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
               <Euro className="w-4 h-4 text-emerald-600" />
             )}
             <span>{currency === 'XOF' ? 'FCFA' : 'EUR'}</span>
-          </button>
-
-          {/* Reset button */}
-          <button
-            type="button"
-            onClick={resetAllToDefaults}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors border border-transparent hover:border-slate-200 cursor-pointer"
-            title="Réinitialiser toutes les données aux valeurs officielles (775 M FCFA)"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-            <span>Réinitialiser</span>
           </button>
         </div>
       </div>
