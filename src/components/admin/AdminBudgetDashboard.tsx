@@ -49,6 +49,8 @@ const XOF_TO_EUR = 655.957;
 const YEARS = [2026, 2027, 2028, 2029, 2030];
 const EXTENDED_YEARS = [2025, 2026, 2027, 2028, 2029, 2030, 2031, 2032, 2033, 2034, 2035];
 const DEFAULT_BASE_REVENUE = 1_203_146_500;
+const DEFAULT_SLIDER_MIN = 0;
+const DEFAULT_SLIDER_MAX = 500_000_000;
 
 export const getProjectIcon = (id: string, title?: string, className = 'w-3 h-3') => {
   const s = `${id} ${title || ''}`.toLowerCase();
@@ -137,10 +139,11 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
         }
       }
 
-      const budgetVal = Number(p.totalCost) || Number(p.budget) || (defaultMatch?.budget ?? 50_000_000);
+      const rawCost = p.totalCost ?? p.budget ?? defaultMatch?.budget ?? 50_000_000;
+      const budgetVal = Number.isFinite(Number(rawCost)) ? Math.max(0, Number(rawCost)) : 50_000_000;
       const isVar = p.isVariable ?? (defaultMatch?.isVariable ?? true);
-      const varMin = p.variableMin ?? (defaultMatch?.variableMin ?? Math.round(budgetVal * 0.6));
-      const varMax = p.variableMax ?? (defaultMatch?.variableMax ?? Math.round(budgetVal * 1.4));
+      const varMin = DEFAULT_SLIDER_MIN;
+      const varMax = Math.max(DEFAULT_SLIDER_MAX, Number(p.variableMax) || 0, budgetVal);
 
       const finalTitle = p.title || p.name || defaultMatch?.title || 'Projet';
       const effectiveLink = p.link && p.link.trim() ? p.link.trim() : (defaultMatch?.link || getProjectDetailLink({ id: p.id, title: finalTitle }));
@@ -287,9 +290,9 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
     setProjectsList((prev) =>
       prev.map((p) => {
         if (p.id !== id) return p;
-        const val = Math.max(0, newCost);
-        const vMin = p.variableMin && p.variableMin > val ? Math.round(val * 0.5) : (p.variableMin ?? Math.round(val * 0.5));
-        const vMax = p.variableMax && p.variableMax < val ? Math.round(val * 1.5) : (p.variableMax ?? Math.round(val * 1.5));
+        const val = Number.isFinite(newCost) ? Math.max(0, newCost) : 0;
+        const vMin = DEFAULT_SLIDER_MIN;
+        const vMax = Math.max(DEFAULT_SLIDER_MAX, Number(p.variableMax) || 0, val);
         return {
           ...p,
           totalCost: val,
@@ -393,8 +396,8 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
       durationYears: 2,
       isActive: true,
       isVariable: true,
-      variableMin: 25_000_000,
-      variableMax: 80_000_000,
+      variableMin: DEFAULT_SLIDER_MIN,
+      variableMax: DEFAULT_SLIDER_MAX,
       color: 'from-blue-100 to-indigo-50',
       link: '/projets/nouveau-projet',
       showLink: true,
@@ -597,8 +600,8 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
       budget: budgetVal,
       totalCost: budgetVal,
       isVariable: true,
-      variableMin: Math.round(budgetVal * 0.5),
-      variableMax: Math.max(budgetVal + 20_000_000, Math.round(budgetVal * 1.5)),
+      variableMin: DEFAULT_SLIDER_MIN,
+      variableMax: Math.max(DEFAULT_SLIDER_MAX, Number(projectToSave.variableMax) || 0, budgetVal),
       isActive: projectToSave.isActive ?? true,
       link: finalLink,
       showLink: projectToSave.showLink !== false,
@@ -690,6 +693,9 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
       .filter((r) => YEARS.includes(r.year))
       .reduce((sum, r) => sum + r.investmentCapacity, 0);
 
+    const timelineReceiptsTotal = timeline.reduce((sum, r) => sum + r.investmentCapacity, 0);
+    const timelineExpensesTotal = timeline.reduce((sum, r) => sum + r.projectCosts, 0);
+
     // Dotation & subvention officielle ANEFE + réserves foncières (alignement officiel Netlify : 685 139 418 FCFA)
     const ANEFE_GRANT = 89_999_998;
     const totalCapacity = annualCashFlowTotal + ANEFE_GRANT;
@@ -701,6 +707,8 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
     return {
       timeline,
       annualCashFlowTotal,
+      timelineReceiptsTotal,
+      timelineExpensesTotal,
       ANEFE_GRANT,
       totalInvestment,
       totalCapacity,
@@ -929,7 +937,10 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
               const startY = project.startYear || 2026;
               const durationY = project.durationYears || 1;
               const endY = startY + durationY - 1;
-              const currentCost = Number(project.totalCost) || Number(project.budget) || 0;
+              const rawProjectCost = project.totalCost ?? project.budget ?? 0;
+              const currentCost = Number.isFinite(Number(rawProjectCost)) ? Math.max(0, Number(rawProjectCost)) : 0;
+              const sliderMin = DEFAULT_SLIDER_MIN;
+              const sliderMax = Math.max(DEFAULT_SLIDER_MAX, Number(project.variableMax) || 0, currentCost);
               const effectiveLink = project.link && project.link.trim() ? project.link.trim() : getProjectDetailLink(project);
               const isLinkShown = project.showLink !== false;
 
@@ -1048,35 +1059,47 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
                   {/* Budget Allocation: Slider for variable, total cost for fixed */}
                   {project.isVariable ? (
                     <div className="space-y-1.5 pt-2 border-t border-slate-100">
-                      <div className="flex justify-between items-center text-xs">
-                        <span className="text-slate-500 font-medium">Budget alloué :</span>
+                      <div className="flex justify-between items-center gap-2 text-xs">
+                        <span className="text-slate-500 font-medium whitespace-nowrap">Budget alloué :</span>
                         <div className="flex items-center gap-1 font-mono font-bold text-slate-800">
                           <input
                             type="number"
                             min={0}
-                            step={1_000_000}
+                            step="any"
                             value={currentCost}
                             disabled={!project.isActive}
-                            onChange={(e) => updateProjectCost(project.id, Number(e.target.value) || 0)}
-                            className="w-24 px-1.5 py-0.5 text-xs font-mono font-bold text-blue-700 bg-blue-50/60 border border-blue-200 rounded text-right focus:outline-hidden focus:ring-1 focus:ring-blue-500"
-                            title="Saisir le montant exact en FCFA"
+                            onChange={(e) => {
+                              const raw = e.target.value;
+                              if (raw === '') {
+                                updateProjectCost(project.id, 0);
+                                return;
+                              }
+                              const parsed = Number(raw);
+                              if (Number.isFinite(parsed)) {
+                                updateProjectCost(project.id, Math.max(0, parsed));
+                              }
+                            }}
+                            aria-label={`Budget alloué (FCFA) pour ${project.name || project.title}`}
+                            className="w-28 sm:w-32 px-2 py-0.5 text-xs font-mono font-bold text-blue-700 bg-blue-50/60 border border-blue-200 rounded text-right focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                            title="Saisir librement le montant exact en FCFA (sans plafond)"
                           />
-                          <span className="text-[10px] text-slate-500 font-bold">{currency === 'XOF' ? 'FCFA' : 'EUR'}</span>
+                          <span className="text-[10px] text-slate-500 font-bold">FCFA</span>
                         </div>
                       </div>
                       <input
                         type="range"
-                        min={project.variableMin || Math.round(currentCost * 0.5)}
-                        max={project.variableMax || Math.max(currentCost + 20_000_000, Math.round(currentCost * 1.5))}
+                        min={sliderMin}
+                        max={sliderMax}
                         step={1_000_000}
                         value={currentCost}
                         disabled={!project.isActive}
                         onChange={(e) => updateProjectCost(project.id, Number(e.target.value))}
+                        aria-label={`Curseur budget pour ${project.name || project.title}`}
                         className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600 disabled:opacity-50"
                       />
                       <div className="flex justify-between text-[10px] text-slate-400 font-mono">
-                        <span>{formatCurrency(project.variableMin || Math.round(currentCost * 0.5))}</span>
-                        <span>{formatCurrency(project.variableMax || Math.max(currentCost + 20_000_000, Math.round(currentCost * 1.5)))}</span>
+                        <span>{formatCurrency(sliderMin)}</span>
+                        <span>{formatCurrency(sliderMax)}</span>
                       </div>
                     </div>
                   ) : (
@@ -1129,8 +1152,8 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
               <BarChart3 className="w-4 h-4 text-slate-400 shrink-0" />
               Analyse Financière
             </h2>
-            <span className="text-xs font-semibold text-slate-500 hidden sm:inline">
-              Exercices 2026–2030 (Capacité 685 M vs Dépenses 775 M)
+            <span className="text-xs font-semibold text-slate-500 hidden sm:inline tabular-nums">
+              Exercices {calendarYears[0]}–{calendarYears[calendarYears.length - 1]} (Capacité {compactTickFormatter(financialData.totalCapacity)} vs Dépenses {compactTickFormatter(financialData.totalInvestment)})
             </span>
           </div>
 
@@ -1211,60 +1234,88 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
                     </tr>
                   ))}
                 </tbody>
-                <tfoot className="bg-slate-50 border-t-2 border-slate-200 text-xs font-semibold">
+                <tfoot className="bg-slate-50 border-t-2 border-slate-200 text-xs font-semibold tabular-nums">
                   <tr>
                     <td className="px-4 py-2.5 font-bold text-slate-800">Sous-total Trésorerie</td>
-                    <td className="px-4 py-2.5 text-right text-slate-700">
+                    <td className="px-4 py-2.5 text-right text-slate-700 whitespace-nowrap">
                       {formatCurrency(financialData.timeline.reduce((s, r) => s + r.baseCapacity, 0))}
                     </td>
-                    <td className="px-4 py-2.5 text-right text-orange-600 font-bold">
+                    <td className="px-4 py-2.5 text-right text-orange-600 font-bold whitespace-nowrap">
                       +{formatCurrency(financialData.timeline.reduce((s, r) => s + r.feeRevenue, 0))}
                     </td>
-                    <td className="px-4 py-2.5 text-right font-extrabold text-slate-900">
-                      {formatCurrency(financialData.annualCashFlowTotal)}
+                    <td className="px-4 py-2.5 text-right font-extrabold text-slate-900 whitespace-nowrap">
+                      {formatCurrency(financialData.timelineReceiptsTotal)}
                     </td>
-                    <td className="px-4 py-2.5 text-right text-red-500 font-extrabold">
-                      {formatCurrency(financialData.totalInvestment)}
+                    <td className="px-4 py-2.5 text-right text-red-500 font-extrabold whitespace-nowrap">
+                      {formatCurrency(financialData.timelineExpensesTotal)}
                     </td>
-                    <td className="px-4 py-2.5 text-right font-bold text-red-600">
-                      {formatCurrency(financialData.annualCashFlowTotal - financialData.totalInvestment)}
+                    <td
+                      className={`px-4 py-2.5 text-right font-bold whitespace-nowrap ${
+                        financialData.timelineReceiptsTotal - financialData.timelineExpensesTotal >= 0
+                          ? 'text-emerald-600'
+                          : 'text-red-600'
+                      }`}
+                    >
+                      {formatCurrency(financialData.timelineReceiptsTotal - financialData.timelineExpensesTotal)}
                     </td>
-                    <td className="px-4 py-2.5 text-right text-slate-600 font-semibold">
+                    <td
+                      className={`px-4 py-2.5 text-right font-semibold whitespace-nowrap ${
+                        (financialData.timeline[financialData.timeline.length - 1]?.accumulatedBalance ?? 0) >= 0
+                          ? 'text-emerald-600'
+                          : 'text-slate-600'
+                      }`}
+                    >
                       {formatCurrency(financialData.timeline[financialData.timeline.length - 1]?.accumulatedBalance ?? 0)}
                     </td>
                   </tr>
                   <tr className="bg-emerald-50/50 text-emerald-900">
                     <td colSpan={3} className="px-4 py-2 font-bold text-emerald-800">
-                      + Dotation & Subvention ANEFE / Réserves foncières
+                      + Dotation &amp; Subvention ANEFE / Réserves foncières
                     </td>
-                    <td className="px-4 py-2 text-right font-extrabold text-emerald-700">
+                    <td className="px-4 py-2 text-right font-extrabold text-emerald-700 whitespace-nowrap">
                       +{formatCurrency(financialData.ANEFE_GRANT)}
                     </td>
-                    <td className="px-4 py-2 text-right text-xs text-slate-400">
+                    <td className="px-4 py-2 text-right text-xs text-slate-500 whitespace-nowrap">
                       Capacité totale : {formatCurrency(financialData.totalCapacity)}
                     </td>
-                    <td className="px-4 py-2 text-right font-extrabold text-emerald-700">
+                    <td className="px-4 py-2 text-right font-extrabold text-emerald-700 whitespace-nowrap">
                       +{formatCurrency(financialData.ANEFE_GRANT)}
                     </td>
-                    <td className="px-4 py-2 text-right font-extrabold text-emerald-700">
+                    <td className="px-4 py-2 text-right font-extrabold text-emerald-700 whitespace-nowrap">
                       +{formatCurrency(financialData.ANEFE_GRANT)}
                     </td>
                   </tr>
                   <tr className="bg-slate-100/90 text-slate-900 font-bold">
                     <td colSpan={3} className="px-4 py-2.5 uppercase tracking-wider text-[11px] text-slate-700">
-                      Bilan Net à l'horizon 2030 (Besoin de Financement Résiduel)
+                      Bilan Net à l&apos;horizon 2030 (Besoin de Financement Résiduel)
                     </td>
-                    <td className="px-4 py-2.5 text-right font-extrabold text-emerald-700">
+                    <td className="px-4 py-2.5 text-right font-extrabold text-emerald-700 whitespace-nowrap">
                       {formatCurrency(financialData.totalCapacity)}
                     </td>
-                    <td className="px-4 py-2.5 text-right font-extrabold text-blue-600">
+                    <td className="px-4 py-2.5 text-right font-extrabold text-blue-600 whitespace-nowrap">
                       {formatCurrency(financialData.totalInvestment)}
                     </td>
-                    <td className="px-4 py-2.5 text-right font-extrabold text-red-600">
-                      -{formatCurrency(financialData.fundingGap)}
+                    <td
+                      className={`px-4 py-2.5 text-right font-extrabold whitespace-nowrap ${
+                        financialData.totalCapacity >= financialData.totalInvestment
+                          ? 'text-emerald-600'
+                          : 'text-red-600'
+                      }`}
+                    >
+                      {financialData.totalCapacity >= financialData.totalInvestment
+                        ? `+${formatCurrency(financialData.totalCapacity - financialData.totalInvestment)}`
+                        : `-${formatCurrency(financialData.fundingGap)}`}
                     </td>
-                    <td className="px-4 py-2.5 text-right font-extrabold text-red-600">
-                      -{formatCurrency(financialData.fundingGap)}
+                    <td
+                      className={`px-4 py-2.5 text-right font-extrabold whitespace-nowrap ${
+                        financialData.totalCapacity >= financialData.totalInvestment
+                          ? 'text-emerald-600'
+                          : 'text-red-600'
+                      }`}
+                    >
+                      {financialData.totalCapacity >= financialData.totalInvestment
+                        ? `+${formatCurrency(financialData.totalCapacity - financialData.totalInvestment)}`
+                        : `-${formatCurrency(financialData.fundingGap)}`}
                     </td>
                   </tr>
                 </tfoot>
@@ -1638,22 +1689,37 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
                   <input
                     type="number"
                     min={0}
-                    step={1_000_000}
-                    value={Number(editingProject.totalCost) || Number(editingProject.budget) || 0}
+                    step="any"
+                    value={Number(editingProject.totalCost ?? editingProject.budget ?? 0)}
                     onChange={(e) => {
-                      const val = Math.max(0, Number(e.target.value) || 0);
-                      setEditingProject({ ...editingProject, budget: val, totalCost: val });
+                      const raw = e.target.value;
+                      const val = raw === '' ? 0 : Math.max(0, Number(raw) || 0);
+                      setEditingProject({
+                        ...editingProject,
+                        budget: val,
+                        totalCost: val,
+                        variableMin: DEFAULT_SLIDER_MIN,
+                        variableMax: Math.max(DEFAULT_SLIDER_MAX, Number(editingProject.variableMax) || 0, val),
+                      });
                     }}
                     className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-mono font-semibold"
                   />
                   {/* Quick amount shortcuts */}
                   <div className="flex flex-wrap gap-1.5 mt-2">
                     <span className="text-[10px] text-slate-400 self-center mr-1">Raccourcis :</span>
-                    {[25_000_000, 50_000_000, 60_000_000, 75_000_000, 100_000_000, 125_000_000, 200_000_000].map((amt) => (
+                    {[25_000_000, 50_000_000, 75_000_000, 100_000_000, 150_000_000, 200_000_000, 300_000_000, 500_000_000].map((amt) => (
                       <button
                         key={amt}
                         type="button"
-                        onClick={() => setEditingProject({ ...editingProject, budget: amt, totalCost: amt })}
+                        onClick={() =>
+                          setEditingProject({
+                            ...editingProject,
+                            budget: amt,
+                            totalCost: amt,
+                            variableMin: DEFAULT_SLIDER_MIN,
+                            variableMax: Math.max(DEFAULT_SLIDER_MAX, Number(editingProject.variableMax) || 0, amt),
+                          })
+                        }
                         className="px-2 py-0.5 text-[10px] rounded-md bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-blue-800 transition font-mono cursor-pointer"
                       >
                         {(amt / 1_000_000).toFixed(0)} M

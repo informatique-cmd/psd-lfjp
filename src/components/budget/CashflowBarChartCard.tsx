@@ -65,14 +65,22 @@ export const CashflowBarChartCard: React.FC<CashflowBarChartCardProps> = ({
   currency,
   formatCurrency,
 }) => {
-  // Always display the 5 strategic years 2026–2030, synced in real time with project expenses
+  // Display 2026–2030 by default, and dynamically append any extended years (> 2030) with active expenses
   const chartRows = useMemo(() => {
     const byYear = new Map<number, number>();
+    const extendedYears: number[] = [];
     data.forEach((d) => {
-      byYear.set(Number(d.year), Math.max(0, Number(d.depensesXOF) || 0));
+      const y = Number(d.year);
+      const amt = Math.max(0, Number(d.depensesXOF) || 0);
+      byYear.set(y, amt);
+      if (y > 2030 && amt > 0 && !extendedYears.includes(y)) {
+        extendedYears.push(y);
+      }
     });
+    extendedYears.sort((a, b) => a - b);
 
-    return CHART_YEARS.map((year) => {
+    const yearsToPlot = [...CHART_YEARS, ...extendedYears];
+    return yearsToPlot.map((year) => {
       const depensesXOF = byYear.get(year) ?? 0;
       const depenses =
         currency === 'EUR' ? Math.round(depensesXOF / XOF_TO_EUR) : depensesXOF;
@@ -88,7 +96,7 @@ export const CashflowBarChartCard: React.FC<CashflowBarChartCardProps> = ({
     const maxVal = chartRows.reduce((max, row) => Math.max(max, row.depenses), 0);
 
     if (currency === 'XOF') {
-      const step = 50_000_000;
+      const step = maxVal > 400_000_000 ? 100_000_000 : 50_000_000;
       const ceiling = Math.max(200_000_000, Math.ceil(maxVal / step) * step);
       const ticks: number[] = [];
       for (let v = 0; v <= ceiling; v += step) {
@@ -97,8 +105,8 @@ export const CashflowBarChartCard: React.FC<CashflowBarChartCardProps> = ({
       return { yAxisMax: ceiling, yAxisTicks: ticks };
     }
 
-    // EUR mode: clean 75k € steps (min 300k € ≈ 200M FCFA)
-    const eurStep = 75_000;
+    // EUR mode: clean 75k € steps (min 300k € ≈ 200M FCFA), scaling smoothly for high budgets
+    const eurStep = maxVal > 600_000 ? 150_000 : 75_000;
     const ceiling = Math.max(300_000, Math.ceil(maxVal / eurStep) * eurStep);
     const ticks: number[] = [];
     for (let v = 0; v <= ceiling; v += eurStep) {

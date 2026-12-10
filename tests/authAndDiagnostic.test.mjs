@@ -630,6 +630,24 @@ test('Budget /budget-cadre-vie-infrastructures enforces legible non-truncated ca
   assert.ok(publicBudget.includes('CashflowBarChartCard') && adminBudget.includes('CashflowBarChartCard'), 'Both public and editor budget views must share CashflowBarChartCard');
 });
 
+test('Budget project inputs and sliders have no 250M cap and recalculate 300M+ FCFA across 2029-2031 in real time', () => {
+  const adminBudget = readFileSync(resolve(rootDir, 'src/components/admin/AdminBudgetDashboard.tsx'), 'utf-8');
+  assert.ok(adminBudget.includes('const DEFAULT_SLIDER_MAX = 500_000_000;'), 'AdminBudgetDashboard must widen default slider max to at least 500 M FCFA');
+  assert.ok(adminBudget.includes('step="any"'), 'Numeric budget input must allow entering any arbitrary FCFA amount without step restriction');
+  assert.ok(
+    adminBudget.includes('Math.max(DEFAULT_SLIDER_MAX, Number(project.variableMax) || 0, currentCost)'),
+    'Range slider max must dynamically adapt when typed amount exceeds current slider max'
+  );
+  assert.ok(adminBudget.includes('timelineReceiptsTotal') && adminBudget.includes('timelineExpensesTotal'), 'Trésorerie Annuelle footer must keep Sous-total Trésorerie consistent across extended years');
 
+  const budgetDataFile = readFileSync(resolve(rootDir, 'src/data/budgetTransportData.ts'), 'utf-8');
+  assert.ok(!budgetDataFile.includes('variableMax: 250000000'), 'Default budget projects must NOT be capped at 250 M FCFA');
 
+  const pageDataRaw = JSON.parse(readFileSync(resolve(rootDir, 'src/content/pageData.json'), 'utf-8'));
+  for (const p of pageDataRaw.budgetData.projects) {
+    assert.ok((p.variableMax || 0) >= 500000000, `Project ${p.id} variableMax must be >= 500000000`);
+  }
 
+  const chartCard = readFileSync(resolve(rootDir, 'src/components/budget/CashflowBarChartCard.tsx'), 'utf-8');
+  assert.ok(chartCard.includes('extendedYears'), 'CashflowBarChartCard must dynamically plot extended years (> 2030) when expenses exist');
+});
