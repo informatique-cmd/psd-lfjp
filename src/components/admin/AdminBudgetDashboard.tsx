@@ -44,6 +44,7 @@ import {
 import pageDataFile from '@/content/pageData.json';
 import { usePrivilegedAccess } from '@/lib/authAccess';
 import { isContentDraftPreview } from '@/lib/contentDraft';
+import { usePublishedPageData } from '@/lib/publishedDataSync';
 
 const XOF_TO_EUR = 655.957;
 const YEARS = [2026, 2027, 2028, 2029, 2030];
@@ -71,16 +72,19 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
 }) => {
   const { isPrivileged, showEditorControls } = usePrivilegedAccess();
   const [currency, setCurrency] = useState<'XOF' | 'EUR'>('XOF');
-  const [saveStatus, setSaveStatus] = useState<'saved' | 'saving' | 'synced'>('synced');
   const [editingProject, setEditingProject] = useState<BudgetProject | null>(null);
   const [isAddingNew, setIsAddingNew] = useState<boolean>(false);
+  const [costInputDrafts, setCostInputDrafts] = useState<Record<string, string>>({});
+  const [modalCostDraft, setModalCostDraft] = useState<string | null>(null);
+  const publishedData = usePublishedPageData(pageDataFile as Record<string, unknown>);
+  const hasLocalEditRef = useRef(false);
 
   // Helper to detect invalid/missing project arrays (preserving intentional empty arrays [])
   const isStaleProjectList = useCallback((projects?: BudgetProject[]): boolean => {
     return !projects || !Array.isArray(projects);
   }, []);
 
-  // Load initial budget data from pageData or draft, prioritizing official 688M dataset
+  // Load initial budget data from draft or live published pageData, prioritizing official dataset
   const initialData = useMemo<BudgetData>(() => {
     if (isContentDraftPreview()) {
       try {
@@ -95,12 +99,12 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
         // fallback
       }
     }
-    const pageDataBudget = (pageDataFile as { budgetData?: BudgetData }).budgetData;
+    const pageDataBudget = (publishedData as { budgetData?: BudgetData }).budgetData;
     if (pageDataBudget?.projects && Array.isArray(pageDataBudget.projects)) {
       return pageDataBudget;
     }
     return defaultBudgetData;
-  }, []);
+  }, [publishedData]);
 
   // Normalization: Ensure all projects have required interactive fields while preserving empty arrays []
   const normalizeProjects = useCallback((rawProjects?: BudgetProject[]): BudgetProject[] => {
@@ -181,8 +185,6 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
     projectsRef.current = projectsList;
   }, [projectsList]);
 
-  // Preserve any drafts without destructive resets
-
   // Fee rates for each year (default: 2026 => 5.4%, 2027 => 0.4%, others => 0%)
   const [feeRates, setFeeRates] = useState<Record<number, number>>(() => {
     const rates: Record<number, number> = { 2026: 5.4, 2027: 0.4, 2028: 0.0, 2029: 0.0, 2030: 0.0 };
@@ -194,17 +196,80 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
     return rates;
   });
 
+  const feeRatesRef = useRef(feeRates);
+  useEffect(() => {
+    feeRatesRef.current = feeRates;
+  }, [feeRates]);
+
   const baseRevenue = initialData.tuitionBaseRevenue || DEFAULT_BASE_REVENUE;
 
-  // Sync with global custom events or local storage changes without infinite loops
+  // Hydrate from async publishedData when no local draft exists and user has not edited yet
+  useEffect(() => {
+    if (hasLocalEditRef.current) return;
+    if (typeof window !== 'undefined' && isContentDraftPreview()) {
+      try {
+        const saved = window.localStorage.getItem('lfjp-admin-page-data-draft');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (parsed?.budgetData?.projects && Array.isArray(parsed.budgetData.projects)) {
+            return;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    const pubBudget = (publishedData as { budgetData?: BudgetData }).budgetData;
+    if (pubBudget?.projects && Array.isArray(pubBudget.projects)) {
+      const normalized = normalizeProjects(pubBudget.projects);
+      projectsRef.current = normalized;
+      setProjectsList(normalized);
+      if (Array.isArray(pubBudget.tuitionSimulations) && pubBudget.tuitionSimulations.length > 0) {
+        const nextRates: Record<number, number> = { 2026: 5.4, 2027: 0.4, 2028: 0.0, 2029: 0.0, 2030: 0.0 };
+        pubBudget.tuitionSimulations.forEach((sim) => {
+          nextRates[sim.year] = Number(sim.increase) || 0;
+        });
+        feeRatesRef.current = nextRates;
+        setFeeRates(nextRates);
+      }
+    }
+  }, [publishedData, normalizeProjects]);
+
+  // Sync with global custom events, messages, or local storage changes without infinite loops
   useEffect(() => {
     const buildSig = (list: BudgetProject[]) =>
       list
         .map(
           (p) =>
-            `${p.id}:${p.title}:${p.isActive}:${p.totalCost || p.budget}:${p.startYear}:${p.durationYears}:${p.category}:${p.description}:${p.link}:${p.showLink}`
+            `${p.id}:${p.title}:${p.isActive}:${p.totalCost ?? p.budget ?? 0}:${p.startYear}:${p.durationYears}:${p.category}:${p.description}:${p.link}:${p.showLink}`
         )
         .join('|');
+
+    const applyIncomingBudget = (incoming?: BudgetData) => {
+      if (!incoming) return;
+      if (Array.isArray(incoming.projects)) {
+        const nextList = normalizeProjects(incoming.projects);
+        if (buildSig(projectsRef.current) !== buildSig(nextList)) {
+          projectsRef.current = nextList;
+          setProjectsList(nextList);
+        }
+      }
+      if (Array.isArray(incoming.tuitionSimulations)) {
+        const nextRates: Record<number, number> = { ...feeRatesRef.current };
+        let changed = false;
+        incoming.tuitionSimulations.forEach((sim: { year: number; increase: number }) => {
+          const val = Number(sim.increase) || 0;
+          if (nextRates[sim.year] !== val) {
+            nextRates[sim.year] = val;
+            changed = true;
+          }
+        });
+        if (changed) {
+          feeRatesRef.current = nextRates;
+          setFeeRates(nextRates);
+        }
+      }
+    };
 
     const handleUpdate = () => {
       if (!isContentDraftPreview()) return;
@@ -212,20 +277,8 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
         const saved = window.localStorage.getItem('lfjp-admin-page-data-draft');
         if (saved) {
           const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed?.budgetData?.projects)) {
-            const nextList = normalizeProjects(parsed.budgetData.projects);
-            if (buildSig(projectsRef.current) !== buildSig(nextList)) {
-              setProjectsList(nextList);
-            }
-          }
-          if (Array.isArray(parsed?.budgetData?.tuitionSimulations)) {
-            setFeeRates((prevRates) => {
-              const nextRates: Record<number, number> = { ...prevRates };
-              parsed.budgetData.tuitionSimulations.forEach((sim: { year: number; increase: number }) => {
-                nextRates[sim.year] = Number(sim.increase) || 0;
-              });
-              return nextRates;
-            });
+          if (parsed?.budgetData) {
+            applyIncomingBudget(parsed.budgetData as BudgetData);
           }
         }
       } catch {
@@ -238,19 +291,25 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
       if (customEvt.detail?.source === 'admin_budget_dashboard') {
         return;
       }
-      if (Array.isArray(customEvt.detail?.budgetData?.projects)) {
-        const nextList = normalizeProjects(customEvt.detail.budgetData.projects);
-        if (buildSig(projectsRef.current) !== buildSig(nextList)) {
-          setProjectsList(nextList);
-        }
+      if (customEvt.detail?.budgetData) {
+        applyIncomingBudget(customEvt.detail.budgetData as BudgetData);
+      }
+    };
+
+    const handleMessage = (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (event.data?.type === 'lfjp-page-data-update' && event.data?.data?.budgetData) {
+        applyIncomingBudget(event.data.data.budgetData as BudgetData);
       }
     };
 
     window.addEventListener('storage', handleUpdate);
     window.addEventListener('lfjp_page_data_changed', handleCustom);
+    window.addEventListener('message', handleMessage);
     return () => {
       window.removeEventListener('storage', handleUpdate);
       window.removeEventListener('lfjp_page_data_changed', handleCustom);
+      window.removeEventListener('message', handleMessage);
     };
   }, [normalizeProjects]);
 
@@ -277,144 +336,6 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
     },
     [currency]
   );
-
-  // Project Handlers
-  const toggleProject = useCallback((id: string) => {
-    setProjectsList((prev) =>
-      prev.map((p) => (p.id === id ? { ...p, isActive: !p.isActive } : p))
-    );
-    setSaveStatus('saved');
-  }, []);
-
-  const updateProjectCost = useCallback((id: string, newCost: number) => {
-    setProjectsList((prev) =>
-      prev.map((p) => {
-        if (p.id !== id) return p;
-        const val = Number.isFinite(newCost) ? Math.max(0, newCost) : 0;
-        const vMin = DEFAULT_SLIDER_MIN;
-        const vMax = Math.max(DEFAULT_SLIDER_MAX, Number(p.variableMax) || 0, val);
-        return {
-          ...p,
-          totalCost: val,
-          budget: val,
-          variableMin: vMin,
-          variableMax: vMax,
-        };
-      })
-    );
-    setSaveStatus('saved');
-  }, []);
-
-  const updateProjectCategory = useCallback((id: string, newCategory: 'equipment' | 'infra' | 'land') => {
-    const colorMap: Record<'equipment' | 'infra' | 'land', string> = {
-      equipment: 'from-sky-100 to-sky-50',
-      infra: 'from-blue-100 to-indigo-50',
-      land: 'from-lime-100 to-emerald-50',
-    };
-    setProjectsList((prev) =>
-      prev.map((p) =>
-        p.id === id ? { ...p, category: newCategory, color: colorMap[newCategory] || p.color } : p
-      )
-    );
-    setSaveStatus('saved');
-  }, []);
-
-  const updateProjectPeriod = useCallback((id: string, startYear: number, endYear: number) => {
-    const s = Math.max(2025, Math.min(2035, startYear));
-    const e = Math.max(s, Math.min(2035, endYear));
-    const duration = e - s + 1;
-    setProjectsList((prev) =>
-      prev.map((p) =>
-        p.id === id
-          ? {
-              ...p,
-              startYear: s,
-              durationYears: duration,
-              period: `${s}${duration > 1 ? ` – ${e}` : ''}`,
-            }
-          : p
-      )
-    );
-    setSaveStatus('saved');
-  }, []);
-
-  const handleCalendarCellClick = useCallback((project: BudgetProject, year: number) => {
-    const currentStart = project.startYear || 2026;
-    const currentEnd = currentStart + (project.durationYears || 1) - 1;
-
-    let nextStart = currentStart;
-    let nextEnd = currentEnd;
-
-    if (year < currentStart) {
-      nextStart = year;
-    } else if (year > currentEnd) {
-      nextEnd = year;
-    } else if (year === currentStart && currentStart < currentEnd) {
-      nextStart = currentStart + 1;
-    } else if (year === currentEnd && currentEnd > currentStart) {
-      nextEnd = currentEnd - 1;
-    } else {
-      toggleProject(project.id);
-      return;
-    }
-
-    updateProjectPeriod(project.id, nextStart, nextEnd);
-  }, [toggleProject, updateProjectPeriod]);
-
-  const handleRateChange = useCallback((year: number, rate: number) => {
-    setFeeRates((prev) => ({
-      ...prev,
-      [year]: rate,
-    }));
-    setSaveStatus('saved');
-  }, []);
-
-  const toggleProjectLinkVisibility = useCallback((id: string) => {
-    setProjectsList((prev) =>
-      prev.map((p) => {
-        if (p.id !== id) return p;
-        const currentShow = p.showLink !== false;
-        const updatedLink = p.link && p.link.trim() ? p.link : getProjectDetailLink(p);
-        return { ...p, showLink: !currentShow, link: updatedLink };
-      })
-    );
-    setSaveStatus('saved');
-  }, []);
-
-  const openAddProjectModal = useCallback(() => {
-    const newId = `proj-${Date.now()}`;
-    const newProject: BudgetProject = {
-      id: newId,
-      title: '',
-      name: '',
-      category: 'infra',
-      description: '',
-      period: '2026 – 2027',
-      budget: 50_000_000,
-      totalCost: 50_000_000,
-      startYear: 2026,
-      durationYears: 2,
-      isActive: true,
-      isVariable: true,
-      variableMin: DEFAULT_SLIDER_MIN,
-      variableMax: DEFAULT_SLIDER_MAX,
-      color: 'from-blue-100 to-indigo-50',
-      link: '/projets/nouveau-projet',
-      showLink: true,
-    };
-    setEditingProject(newProject);
-    setIsAddingNew(true);
-  }, []);
-
-  const openEditProjectModal = useCallback((project: BudgetProject) => {
-    const effectiveLink = project.link && project.link.trim() ? project.link.trim() : getProjectDetailLink(project);
-    setEditingProject({
-      ...project,
-      link: effectiveLink,
-      showLink: project.showLink !== false,
-    });
-    setIsAddingNew(false);
-  }, []);
 
   // Financial Calculations based on official psd-lfjp base capacities
   const baseCapacities: Record<number, number> = useMemo(() => ({
@@ -528,7 +449,17 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
         const updatedBudgetData = computeBudgetSnapshot(nextProjects, nextRates);
         if (typeof window !== 'undefined') {
           const raw = window.localStorage.getItem('lfjp-admin-page-data-draft');
-          const current = raw ? JSON.parse(raw) : (pageDataFile as Record<string, unknown>);
+          let current: Record<string, unknown> = publishedData as Record<string, unknown>;
+          if (raw) {
+            try {
+              const parsedRaw = JSON.parse(raw);
+              if (parsedRaw && typeof parsedRaw === 'object' && !Array.isArray(parsedRaw)) {
+                current = parsedRaw as Record<string, unknown>;
+              }
+            } catch {
+              // keep fallback
+            }
+          }
           const merged = {
             ...current,
             budgetData: updatedBudgetData,
@@ -545,7 +476,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
             try {
               window.parent.postMessage(
                 { type: 'lfjp_budget_data_updated', budgetData: updatedBudgetData, source: 'admin_budget_dashboard' },
-                '*'
+                window.location.origin
               );
               window.parent.dispatchEvent(
                 new CustomEvent('lfjp_page_data_changed', {
@@ -560,13 +491,182 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
         if (onDataChange) {
           onDataChange(updatedBudgetData);
         }
-        setSaveStatus('synced');
       } catch (err) {
         console.error('Error saving budget draft:', err);
       }
     },
-    [isPrivileged, showEditorControls, computeBudgetSnapshot, onDataChange]
+    [isPrivileged, showEditorControls, computeBudgetSnapshot, onDataChange, publishedData]
   );
+
+  const commitProjectListChange = useCallback(
+    (updater: (prev: BudgetProject[]) => BudgetProject[]) => {
+      hasLocalEditRef.current = true;
+      const nextList = updater(projectsRef.current);
+      projectsRef.current = nextList;
+      setProjectsList(nextList);
+      persistBudgetSnapshot(nextList, feeRatesRef.current);
+    },
+    [persistBudgetSnapshot]
+  );
+
+  // Project Handlers (persist synchronously so deploy button never reads stale draft)
+  const toggleProject = useCallback(
+    (id: string) => {
+      commitProjectListChange((prev) =>
+        prev.map((p) => (p.id === id ? { ...p, isActive: !p.isActive } : p))
+      );
+    },
+    [commitProjectListChange]
+  );
+
+  const updateProjectCost = useCallback(
+    (id: string, newCost: number) => {
+      commitProjectListChange((prev) =>
+        prev.map((p) => {
+          if (p.id !== id) return p;
+          const val = Number.isFinite(newCost) ? Math.max(0, newCost) : 0;
+          const vMin = DEFAULT_SLIDER_MIN;
+          const vMax = Math.max(DEFAULT_SLIDER_MAX, Number(p.variableMax) || 0, val);
+          return {
+            ...p,
+            totalCost: val,
+            budget: val,
+            variableMin: vMin,
+            variableMax: vMax,
+          };
+        })
+      );
+    },
+    [commitProjectListChange]
+  );
+
+  const updateProjectCategory = useCallback(
+    (id: string, newCategory: 'equipment' | 'infra' | 'land') => {
+      const colorMap: Record<'equipment' | 'infra' | 'land', string> = {
+        equipment: 'from-sky-100 to-sky-50',
+        infra: 'from-blue-100 to-indigo-50',
+        land: 'from-lime-100 to-emerald-50',
+      };
+      commitProjectListChange((prev) =>
+        prev.map((p) =>
+          p.id === id ? { ...p, category: newCategory, color: colorMap[newCategory] || p.color } : p
+        )
+      );
+    },
+    [commitProjectListChange]
+  );
+
+  const updateProjectPeriod = useCallback(
+    (id: string, startYear: number, endYear: number) => {
+      const s = Math.max(2025, Math.min(2035, startYear));
+      const e = Math.max(s, Math.min(2035, endYear));
+      const duration = e - s + 1;
+      commitProjectListChange((prev) =>
+        prev.map((p) =>
+          p.id === id
+            ? {
+                ...p,
+                startYear: s,
+                durationYears: duration,
+                period: `${s}${duration > 1 ? ` – ${e}` : ''}`,
+              }
+            : p
+        )
+      );
+    },
+    [commitProjectListChange]
+  );
+
+  const handleCalendarCellClick = useCallback(
+    (project: BudgetProject, year: number) => {
+      const currentStart = project.startYear || 2026;
+      const currentEnd = currentStart + (project.durationYears || 1) - 1;
+
+      let nextStart = currentStart;
+      let nextEnd = currentEnd;
+
+      if (year < currentStart) {
+        nextStart = year;
+      } else if (year > currentEnd) {
+        nextEnd = year;
+      } else if (year === currentStart && currentStart < currentEnd) {
+        nextStart = currentStart + 1;
+      } else if (year === currentEnd && currentEnd > currentStart) {
+        nextEnd = currentEnd - 1;
+      } else {
+        toggleProject(project.id);
+        return;
+      }
+
+      updateProjectPeriod(project.id, nextStart, nextEnd);
+    },
+    [toggleProject, updateProjectPeriod]
+  );
+
+  const handleRateChange = useCallback(
+    (year: number, rate: number) => {
+      hasLocalEditRef.current = true;
+      const nextRates = {
+        ...feeRatesRef.current,
+        [year]: rate,
+      };
+      feeRatesRef.current = nextRates;
+      setFeeRates(nextRates);
+      persistBudgetSnapshot(projectsRef.current, nextRates);
+    },
+    [persistBudgetSnapshot]
+  );
+
+  const toggleProjectLinkVisibility = useCallback(
+    (id: string) => {
+      commitProjectListChange((prev) =>
+        prev.map((p) => {
+          if (p.id !== id) return p;
+          const currentShow = p.showLink !== false;
+          const updatedLink = p.link && p.link.trim() ? p.link : getProjectDetailLink(p);
+          return { ...p, showLink: !currentShow, link: updatedLink };
+        })
+      );
+    },
+    [commitProjectListChange]
+  );
+
+  const openAddProjectModal = useCallback(() => {
+    const newId = `proj-${Date.now()}`;
+    const newProject: BudgetProject = {
+      id: newId,
+      title: '',
+      name: '',
+      category: 'infra',
+      description: '',
+      period: '2026 – 2027',
+      budget: 50_000_000,
+      totalCost: 50_000_000,
+      startYear: 2026,
+      durationYears: 2,
+      isActive: true,
+      isVariable: true,
+      variableMin: DEFAULT_SLIDER_MIN,
+      variableMax: DEFAULT_SLIDER_MAX,
+      color: 'from-blue-100 to-indigo-50',
+      link: '/projets/nouveau-projet',
+      showLink: true,
+    };
+    setModalCostDraft(null);
+    setEditingProject(newProject);
+    setIsAddingNew(true);
+  }, []);
+
+  const openEditProjectModal = useCallback((project: BudgetProject) => {
+    const effectiveLink = project.link && project.link.trim() ? project.link.trim() : getProjectDetailLink(project);
+    setModalCostDraft(null);
+    setEditingProject({
+      ...project,
+      link: effectiveLink,
+      showLink: project.showLink !== false,
+    });
+    setIsAddingNew(false);
+  }, []);
 
   const saveModalProject = useCallback((projectToSave: BudgetProject) => {
     const s = Math.max(2025, Math.min(2035, projectToSave.startYear || 2026));
@@ -574,7 +674,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
     const e = Math.min(2035, s + duration - 1);
     const finalDuration = e - s + 1;
     const periodStr = `${s}${finalDuration > 1 ? ` – ${e}` : ''}`;
-    const budgetVal = Math.max(0, Number(projectToSave.totalCost) || Number(projectToSave.budget) || 0);
+    const budgetVal = Math.max(0, Number(projectToSave.totalCost ?? projectToSave.budget ?? 0) || 0);
 
     const colorMap: Record<'equipment' | 'infra' | 'land', string> = {
       equipment: 'from-sky-100 to-sky-50',
@@ -613,22 +713,34 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
       ? prev.map((p) => (p.id === normalized.id ? normalized : p))
       : [...prev, normalized];
 
+    hasLocalEditRef.current = true;
+    projectsRef.current = nextList;
     setProjectsList(nextList);
+    setCostInputDrafts((prevDrafts) => {
+      if (!(normalized.id in prevDrafts)) return prevDrafts;
+      const copy = { ...prevDrafts };
+      delete copy[normalized.id];
+      return copy;
+    });
+    setModalCostDraft(null);
     setEditingProject(null);
     setIsAddingNew(false);
-    persistBudgetSnapshot(nextList, feeRates);
+    persistBudgetSnapshot(nextList, feeRatesRef.current);
     toast.success(exists ? `Projet « ${finalTitle} » mis à jour.` : `Projet « ${finalTitle} » ajouté au budget.`);
-  }, [feeRates, persistBudgetSnapshot]);
+  }, [persistBudgetSnapshot]);
 
   const handleDeleteProject = useCallback((id: string) => {
+    hasLocalEditRef.current = true;
     const nextList = projectsRef.current.filter((p) => p.id !== id);
+    projectsRef.current = nextList;
     setProjectsList(nextList);
     if (editingProject?.id === id) {
       setEditingProject(null);
+      setModalCostDraft(null);
     }
-    persistBudgetSnapshot(nextList, feeRates);
+    persistBudgetSnapshot(nextList, feeRatesRef.current);
     toast.success('Projet supprimé du budget.');
-  }, [editingProject, feeRates, persistBudgetSnapshot]);
+  }, [editingProject, persistBudgetSnapshot]);
 
   const calendarYears = useMemo(() => {
     const minStart = projectsList.reduce((min, p) => Math.min(min, p.startYear || 2026), 2026);
@@ -734,25 +846,6 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
   const cumulativeTuitionExtra = useMemo(() => {
     return tuitionSimulationRows.reduce((sum, r) => sum + r.extraRevenue, 0);
   }, [tuitionSimulationRows]);
-
-  // Synchronize slider/rate edits to localStorage and dispatch event for live preview / draft persistence
-  useEffect(() => {
-    if (!isPrivileged || !showEditorControls) return;
-    if (saveStatus !== 'saved') return;
-
-    const timer = setTimeout(() => {
-      persistBudgetSnapshot(projectsList, feeRates);
-    }, 50);
-
-    return () => clearTimeout(timer);
-  }, [
-    saveStatus,
-    projectsList,
-    feeRates,
-    isPrivileged,
-    showEditorControls,
-    persistBudgetSnapshot,
-  ]);
 
   if (!isPrivileged || !showEditorControls) {
     return null;
@@ -1066,18 +1159,34 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
                             type="number"
                             min={0}
                             step="any"
-                            value={currentCost}
+                            value={
+                              costInputDrafts[project.id] !== undefined
+                                ? costInputDrafts[project.id]
+                                : String(currentCost)
+                            }
                             disabled={!project.isActive}
                             onChange={(e) => {
                               const raw = e.target.value;
-                              if (raw === '') {
-                                updateProjectCost(project.id, 0);
+                              setCostInputDrafts((prev) => ({ ...prev, [project.id]: raw }));
+                              if (raw.trim() === '') {
                                 return;
                               }
                               const parsed = Number(raw);
                               if (Number.isFinite(parsed)) {
                                 updateProjectCost(project.id, Math.max(0, parsed));
                               }
+                            }}
+                            onBlur={() => {
+                              const draftVal = costInputDrafts[project.id];
+                              if (draftVal !== undefined && draftVal.trim() === '') {
+                                updateProjectCost(project.id, 0);
+                              }
+                              setCostInputDrafts((prev) => {
+                                if (!(project.id in prev)) return prev;
+                                const copy = { ...prev };
+                                delete copy[project.id];
+                                return copy;
+                              });
                             }}
                             aria-label={`Budget alloué (FCFA) pour ${project.name || project.title}`}
                             className="w-28 sm:w-32 px-2 py-0.5 text-xs font-mono font-bold text-blue-700 bg-blue-50/60 border border-blue-200 rounded text-right focus:outline-hidden focus:ring-1 focus:ring-blue-500"
@@ -1090,10 +1199,18 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
                         type="range"
                         min={sliderMin}
                         max={sliderMax}
-                        step={1_000_000}
+                        step={sliderMax > 1_000_000_000 ? 5_000_000 : 1_000_000}
                         value={currentCost}
                         disabled={!project.isActive}
-                        onChange={(e) => updateProjectCost(project.id, Number(e.target.value))}
+                        onChange={(e) => {
+                          setCostInputDrafts((prev) => {
+                            if (!(project.id in prev)) return prev;
+                            const copy = { ...prev };
+                            delete copy[project.id];
+                            return copy;
+                          });
+                          updateProjectCost(project.id, Number(e.target.value));
+                        }}
                         aria-label={`Curseur budget pour ${project.name || project.title}`}
                         className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-600 disabled:opacity-50"
                       />
@@ -1684,17 +1801,29 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
                       Budget prévisionnel total (FCFA) <span className="text-red-500">*</span>
                     </label>
                     <span className="font-mono text-xs font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded">
-                      {formatCurrency(Number(editingProject.totalCost) || Number(editingProject.budget) || 0)}
+                      {formatCurrency(Number(editingProject.totalCost ?? editingProject.budget ?? 0) || 0)}
                     </span>
                   </div>
                   <input
                     type="number"
                     min={0}
                     step="any"
-                    value={Number(editingProject.totalCost ?? editingProject.budget ?? 0)}
+                    value={
+                      modalCostDraft !== null
+                        ? modalCostDraft
+                        : String(Number(editingProject.totalCost ?? editingProject.budget ?? 0))
+                    }
                     onChange={(e) => {
                       const raw = e.target.value;
-                      const val = raw === '' ? 0 : Math.max(0, Number(raw) || 0);
+                      setModalCostDraft(raw);
+                      if (raw.trim() === '') {
+                        return;
+                      }
+                      const parsed = Number(raw);
+                      if (!Number.isFinite(parsed)) {
+                        return;
+                      }
+                      const val = Math.max(0, parsed);
                       setEditingProject({
                         ...editingProject,
                         budget: val,
@@ -1702,6 +1831,20 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
                         variableMin: DEFAULT_SLIDER_MIN,
                         variableMax: Math.max(DEFAULT_SLIDER_MAX, Number(editingProject.variableMax) || 0, val),
                       });
+                    }}
+                    onBlur={() => {
+                      if (modalCostDraft !== null && modalCostDraft.trim() === '') {
+                        setEditingProject((prev) =>
+                          prev
+                            ? {
+                                ...prev,
+                                budget: 0,
+                                totalCost: 0,
+                              }
+                            : prev
+                        );
+                      }
+                      setModalCostDraft(null);
                     }}
                     className="w-full px-3 py-2 text-xs border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-blue-500 font-mono font-semibold"
                   />
@@ -1712,15 +1855,16 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
                       <button
                         key={amt}
                         type="button"
-                        onClick={() =>
+                        onClick={() => {
+                          setModalCostDraft(null);
                           setEditingProject({
                             ...editingProject,
                             budget: amt,
                             totalCost: amt,
                             variableMin: DEFAULT_SLIDER_MIN,
                             variableMax: Math.max(DEFAULT_SLIDER_MAX, Number(editingProject.variableMax) || 0, amt),
-                          })
-                        }
+                          });
+                        }}
                         className="px-2 py-0.5 text-[10px] rounded-md bg-slate-100 hover:bg-blue-100 text-slate-700 hover:text-blue-800 transition font-mono cursor-pointer"
                       >
                         {(amt / 1_000_000).toFixed(0)} M

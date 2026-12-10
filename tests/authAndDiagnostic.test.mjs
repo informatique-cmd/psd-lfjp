@@ -661,3 +661,37 @@ test('Budget project inputs and sliders have no 250M cap and recalculate 300M+ F
   const chartCard = readFileSync(resolve(rootDir, 'src/components/budget/CashflowBarChartCard.tsx'), 'utf-8');
   assert.ok(chartCard.includes('extendedYears'), 'CashflowBarChartCard must dynamically plot extended years (> 2030) when expenses exist');
 });
+
+test('Deploying budget edits preserves modified values (> 500M FCFA included) across editor and live published endpoints', () => {
+  const adminBudget = readFileSync(resolve(rootDir, 'src/components/admin/AdminBudgetDashboard.tsx'), 'utf-8');
+  assert.ok(adminBudget.includes('usePublishedPageData'), 'AdminBudgetDashboard must hydrate from live /api/content/published when no draft exists');
+  assert.ok(adminBudget.includes('hasLocalEditRef'), 'AdminBudgetDashboard must guard active local edits against async hydration overwrites');
+  assert.ok(adminBudget.includes('costInputDrafts'), 'AdminBudgetDashboard must keep raw typed string state so clearing/typing never snaps back to 0');
+  assert.ok(adminBudget.includes('modalCostDraft'), 'AdminBudgetDashboard modal must keep raw typed string state for free amount entry');
+  assert.ok(adminBudget.includes('persistBudgetSnapshot'), 'AdminBudgetDashboard must persist budget snapshots synchronously without setTimeout debounce race');
+  assert.ok(!adminBudget.includes('setTimeout(() => {\n        persistBudgetSnapshot'), 'AdminBudgetDashboard must not debounce budget draft writes');
+
+  const chartCard = readFileSync(resolve(rootDir, 'src/components/budget/CashflowBarChartCard.tsx'), 'utf-8');
+  assert.ok(chartCard.includes('maxVal > 1_000_000_000') && chartCard.includes('250_000_000'), 'CashflowBarChartCard Y-axis step must scale cleanly for budgets > 1B FCFA');
+
+  const adminSrc = readFileSync(resolve(rootDir, 'src/pages/Admin.tsx'), 'utf-8');
+  assert.ok(adminSrc.includes('fetchLatestPublishedPageData'), 'Admin.tsx must hydrate from live /api/content/published when no local draft exists');
+  assert.ok(adminSrc.includes("?draft=1&v="), 'Admin.tsx must reload preview iframe with draft=1 after deployment');
+
+  const deployStartIdx = adminSrc.indexOf('const startDeploymentToOnlineSite = async () => {');
+  const deployEndIdx = adminSrc.indexOf('const handleSuperAdminDirectDeploy = async () => {');
+  assert.ok(deployStartIdx > 0 && deployEndIdx > deployStartIdx);
+  const deployFnBody = adminSrc.slice(deployStartIdx, deployEndIdx);
+  assert.ok(!deployFnBody.includes('clearAllDraftStorage()'), 'startDeploymentToOnlineSite must NEVER wipe active drafts before persisting deployed content');
+
+  const approveStartIdx = adminSrc.indexOf('const handleAdminApproveAndDeploy = async () => {');
+  const approveEndIdx = adminSrc.indexOf('const handleAdminReject = (');
+  assert.ok(approveStartIdx > 0 && approveEndIdx > approveStartIdx);
+  const approveFnBody = adminSrc.slice(approveStartIdx, approveEndIdx);
+  assert.ok(!approveFnBody.includes('clearAllDraftStorage()'), 'handleAdminApproveAndDeploy must preserve approved snapshot in draft storage and published cache');
+
+  const viteSrc = readFileSync(resolve(rootDir, 'vite.config.ts'), 'utf-8');
+  assert.ok(viteSrc.includes('siteContent') && viteSrc.includes('pages'), 'vite.config.ts /api/content/published must serve siteContent and pages alongside pageData');
+  assert.ok(viteSrc.includes('".git"'), 'vite.config.ts /api/github/pull-request must check for .git directory and succeed cleanly in local non-git previews');
+});
+

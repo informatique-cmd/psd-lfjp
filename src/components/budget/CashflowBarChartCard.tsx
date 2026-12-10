@@ -96,7 +96,12 @@ export const CashflowBarChartCard: React.FC<CashflowBarChartCardProps> = ({
     const maxVal = chartRows.reduce((max, row) => Math.max(max, row.depenses), 0);
 
     if (currency === 'XOF') {
-      const step = maxVal > 400_000_000 ? 100_000_000 : 50_000_000;
+      const step =
+        maxVal > 1_000_000_000
+          ? 250_000_000
+          : maxVal > 400_000_000
+            ? 100_000_000
+            : 50_000_000;
       const ceiling = Math.max(200_000_000, Math.ceil(maxVal / step) * step);
       const ticks: number[] = [];
       for (let v = 0; v <= ceiling; v += step) {

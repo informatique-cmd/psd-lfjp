@@ -34,7 +34,15 @@ import { parseLocaleNumber, sanitizeDiagnosticData, sanitizeElcsDataset, sanitiz
 import { recalculateStudentDistribution } from '@/components/diagnostic/restaurant/restaurantCorrelations';
 import { defaultMethodeData, type MethodeData } from '@/data/methodeData';
 import type { ActionPagesMap } from '@/data/actionPageData';
-import { invalidatePublishedPageDataCache, setPublishedPageDataCache, setPublishedPagesCache, setPublishedSiteContentCache } from '@/lib/publishedDataSync';
+import {
+  fetchLatestPublishedPageData,
+  fetchLatestPublishedPages,
+  fetchLatestPublishedSiteContent,
+  invalidatePublishedPageDataCache,
+  setPublishedPageDataCache,
+  setPublishedPagesCache,
+  setPublishedSiteContentCache,
+} from '@/lib/publishedDataSync';
 import { buildDefaultRubriquePage, normalizeNavPath, resolveNavRubriques } from '@/data/navRubriques';
 import { normalizeMediaUrl } from '@/lib/media';
 import publishedPageText from '@/content/pageText.json';
@@ -557,6 +565,43 @@ const Admin = () => {
     }
   }, []);
 
+  // Hydrate Admin state from live /api/content/published when no local draft exists yet
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    let active = true;
+    const hasPageDataDraft = Boolean(window.localStorage.getItem(pageDataDraftStorageKey));
+    const hasSiteDraft = Boolean(window.localStorage.getItem(draftStorageKey));
+    const hasPagesDraft = Boolean(window.localStorage.getItem(pagesDraftStorageKey));
+
+    if (!hasPageDataDraft) {
+      fetchLatestPublishedPageData().then((pub) => {
+        if (!active || !pub) return;
+        if (window.localStorage.getItem(pageDataDraftStorageKey)) return;
+        const merged = sanitizePageData({ ...defaultPageData, ...pub });
+        setPageDataJson(JSON.stringify(merged, null, 2));
+      });
+    }
+    if (!hasSiteDraft) {
+      fetchLatestPublishedSiteContent().then((pubSite) => {
+        if (!active || !pubSite) return;
+        if (window.localStorage.getItem(draftStorageKey)) return;
+        if (isRecord(pubSite.home) && isRecord(pubSite.visionMissionsValeurs)) {
+          setContent(pubSite as Content);
+        }
+      });
+    }
+    if (!hasPagesDraft) {
+      fetchLatestPublishedPages().then((pubPages) => {
+        if (!active || !Array.isArray(pubPages)) return;
+        if (window.localStorage.getItem(pagesDraftStorageKey)) return;
+        setPages(pubPages.filter(isValidManagedPage));
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
+
   const forceSyncWithLiveSite = () => {
     clearAllDraftStorage();
     if (typeof window !== 'undefined') {
@@ -611,13 +656,16 @@ const Admin = () => {
       await createPullRequest(true, pendingDeployment.draftFiles);
       approveDeploymentRequest(pendingDeployment.id, userProfile.email);
       setPendingDeployment(loadPendingDeploymentRequest());
-      clearAllDraftStorage();
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem('lfjp_app_build_version', APP_BUILD_VERSION);
+      }
       if (pendingDeployment.draftFiles?.siteContent) {
         try {
           const parsedSiteContent = JSON.parse(pendingDeployment.draftFiles.siteContent) as Record<string, unknown>;
           setPublishedSiteContentCache(parsedSiteContent);
           setContent(parsedSiteContent as Content);
           if (typeof window !== 'undefined') {
+            window.localStorage.setItem(draftStorageKey, JSON.stringify(parsedSiteContent, null, 2));
             window.dispatchEvent(new CustomEvent('lfjp_site_content_changed', { detail: parsedSiteContent }));
           }
         } catch {
@@ -632,6 +680,7 @@ const Admin = () => {
             setPages(validPages);
             setPublishedPagesCache(validPages);
             if (typeof window !== 'undefined') {
+              window.localStorage.setItem(pagesDraftStorageKey, JSON.stringify({ pages: validPages }, null, 2));
               window.dispatchEvent(new CustomEvent('lfjp_pages_changed', { detail: validPages }));
             }
           }
@@ -648,7 +697,9 @@ const Admin = () => {
           setPageDataJson(serializedApproved);
           setPublishedPageDataCache(parsedApproved);
           if (typeof window !== 'undefined') {
+            window.localStorage.setItem(pageDataDraftStorageKey, serializedApproved);
             window.dispatchEvent(new CustomEvent('lfjp_page_data_changed', { detail: parsedApproved }));
+            window.dispatchEvent(new Event('storage'));
           }
         } catch {
           invalidatePublishedPageDataCache();
@@ -657,7 +708,7 @@ const Admin = () => {
         invalidatePublishedPageDataCache();
       }
       if (previewFrame.current) {
-        previewFrame.current.src = `${visualRoute || '/'}?v=${Date.now()}&edit=${editorModeActive ? '1' : '0'}&embedded=1`;
+        previewFrame.current.src = `${visualRoute || '/'}?draft=1&v=${Date.now()}&edit=${editorModeActive ? '1' : '0'}&embedded=1`;
       }
       setStatus('🚀 Modifications publiées et déploiement Vercel lancé avec succès !');
       setTimeout(() => {
@@ -770,11 +821,13 @@ const Admin = () => {
 
       await new Promise((resolve) => setTimeout(resolve, 600));
 
-      clearAllDraftStorage();
       if (typeof window !== 'undefined') {
+        window.localStorage.setItem('lfjp_app_build_version', APP_BUILD_VERSION);
         window.localStorage.setItem(pageDataDraftStorageKey, finalPageDataStr);
         window.localStorage.setItem(draftStorageKey, finalSiteContentStr);
         window.localStorage.setItem(pagesDraftStorageKey, finalPagesStr);
+        window.localStorage.setItem(pageTextDraftStorageKey, pageTextJson);
+        window.dispatchEvent(new Event('storage'));
       }
       setPageDataJson(finalPageDataStr);
       try {
@@ -838,9 +891,9 @@ const Admin = () => {
         duration: 2000,
       });
 
-      // Reload iframe preview to show fresh synchronized live content
+      // Reload iframe preview with draft=1 to keep synchronized live content
       if (previewFrame.current) {
-        previewFrame.current.src = `${visualRoute || '/'}?v=${Date.now()}&edit=${editorModeActive ? '1' : '0'}&embedded=1`;
+        previewFrame.current.src = `${visualRoute || '/'}?draft=1&v=${Date.now()}&edit=${editorModeActive ? '1' : '0'}&embedded=1`;
       }
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Une erreur inattendue est survenue lors de l’envoi.';
@@ -1499,7 +1552,8 @@ const Admin = () => {
           try {
             const parsed = JSON.parse(prev);
             parsed.budgetData = nextBudgetData;
-            const updated = JSON.stringify(parsed, null, 2);
+            const sanitized = sanitizePageData(parsed);
+            const updated = JSON.stringify(sanitized, null, 2);
             window.localStorage.setItem(pageDataDraftStorageKey, updated);
             return updated;
           } catch {
@@ -1688,12 +1742,17 @@ const Admin = () => {
     };
     const handlePageDataUpdate = (event: Event) => {
       const custom = event as CustomEvent<Record<string, unknown>>;
-      if (custom.detail) {
+      if (custom.detail && isRecord(custom.detail)) {
+        const { source: _ignoredSource, ...payloadFields } = custom.detail;
+        if (Object.keys(payloadFields).length === 0) return;
         setPageDataJson((prev) => {
           try {
             const parsed = JSON.parse(prev);
-            Object.assign(parsed, custom.detail);
-            return JSON.stringify(parsed, null, 2);
+            Object.assign(parsed, payloadFields);
+            const sanitized = sanitizePageData(parsed);
+            const updated = JSON.stringify(sanitized, null, 2);
+            window.localStorage.setItem(pageDataDraftStorageKey, updated);
+            return updated;
           } catch {
             return prev;
           }

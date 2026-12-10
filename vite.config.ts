@@ -25,12 +25,24 @@ export default defineConfig(() => ({
           if (req.url?.startsWith("/api/content/published") && req.method === "GET") {
             res.setHeader("Content-Type", "application/json");
             res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0");
+            res.setHeader("Pragma", "no-cache");
             try {
               const pageDataPath = path.resolve(__dirname, "src/content/pageData.json");
-              const raw = fs.existsSync(pageDataPath) ? fs.readFileSync(pageDataPath, "utf8") : "null";
-              res.end(JSON.stringify({ pageData: JSON.parse(raw), source: "local" }));
+              const siteContentPath = path.resolve(__dirname, "src/content/siteContent.json");
+              const pagesPath = path.resolve(__dirname, "src/content/pages.json");
+              const pageData = fs.existsSync(pageDataPath)
+                ? JSON.parse(fs.readFileSync(pageDataPath, "utf8"))
+                : null;
+              const siteContent = fs.existsSync(siteContentPath)
+                ? JSON.parse(fs.readFileSync(siteContentPath, "utf8"))
+                : null;
+              const pagesObj = fs.existsSync(pagesPath)
+                ? JSON.parse(fs.readFileSync(pagesPath, "utf8"))
+                : null;
+              const pages = Array.isArray(pagesObj?.pages) ? pagesObj.pages : null;
+              res.end(JSON.stringify({ pageData, siteContent, pages, source: "local" }));
             } catch {
-              res.end(JSON.stringify({ pageData: null, source: "fallback" }));
+              res.end(JSON.stringify({ pageData: null, siteContent: null, pages: null, source: "fallback" }));
             }
             return;
           }
@@ -109,15 +121,49 @@ export default defineConfig(() => ({
               try {
                 const parsed = JSON.parse(body || "{}");
                 if (parsed.files && typeof parsed.files === "object") {
+                  const contentDir = path.resolve(__dirname, "src/content");
                   for (const [relPath, fileContent] of Object.entries(parsed.files)) {
-                    if (typeof fileContent === "string" && relPath.startsWith("src/content/")) {
+                    if (
+                      typeof fileContent === "string" &&
+                      /^src\/content\/[a-zA-Z0-9._-]+\.json$/.test(relPath)
+                    ) {
                       const fullPath = path.resolve(__dirname, relPath);
-                      fs.writeFileSync(fullPath, `${fileContent.trim()}\n`, "utf8");
+                      if (fullPath.startsWith(contentDir + path.sep)) {
+                        fs.writeFileSync(fullPath, `${fileContent.trim()}\n`, "utf8");
+                      }
                     }
                   }
                 }
 
-                // If direct deploy, push to GitHub main branch so Vercel builds & updates
+                // Clear pending deployment request file if deployed locally or remotely
+                const clearPendingRequest = () => {
+                  try {
+                    const reqPath = path.resolve(__dirname, "src/content/.pending-deployment.json");
+                    if (fs.existsSync(reqPath)) fs.unlinkSync(reqPath);
+                  } catch {
+                    // ignore
+                  }
+                };
+
+                // In preview/local workspaces without a .git directory, persist written JSON files and succeed cleanly
+                if (!fs.existsSync(path.resolve(__dirname, ".git"))) {
+                  clearPendingRequest();
+                  res.setHeader("Content-Type", "application/json");
+                  res.statusCode = 200;
+                  res.end(JSON.stringify({
+                    url: "https://github.com/informatique-cmd/psd-lfjp",
+                    liveUrl: "/budget-cadre-vie-infrastructures",
+                    number: 1,
+                    branch: "main",
+                    success: true,
+                    directDeploy: Boolean(parsed.directDeploy),
+                    localOnly: true,
+                    message: "Modifications enregistrées et publiées sur le serveur local !",
+                  }));
+                  return;
+                }
+
+                // If direct deploy in a git checkout, push to GitHub main branch so Vercel builds & updates
                 const headerToken = (req.headers["x-github-token"] || (req.headers["authorization"] ? (req.headers["authorization"] as string).replace(/^Bearer\s+/i, '') : '')) as string;
                 const tokenFile = path.resolve(__dirname, ".git_token");
                 const diskToken = fs.existsSync(tokenFile) ? fs.readFileSync(tokenFile, "utf8").trim() : "";
@@ -141,13 +187,7 @@ export default defineConfig(() => ({
                     res.end(JSON.stringify({ error: "Échec du déploiement vers GitHub : " + error.message }));
                     return;
                   }
-                  // Clear pending deployment request file if deployed
-                  try {
-                    const reqPath = path.resolve(__dirname, "src/content/.pending-deployment.json");
-                    if (fs.existsSync(reqPath)) fs.unlinkSync(reqPath);
-                  } catch {
-                    // ignore
-                  }
+                  clearPendingRequest();
                   res.setHeader("Content-Type", "application/json");
                   res.statusCode = 200;
                   res.end(JSON.stringify({

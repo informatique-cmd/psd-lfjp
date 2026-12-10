@@ -88,12 +88,15 @@ export const BudgetCadreVieInfrastructuresPage: React.FC = () => {
     try {
       if (typeof window !== 'undefined') {
         const raw = window.localStorage.getItem('lfjp-admin-page-data-draft');
-        let currentDraft: Record<string, unknown> = {};
+        let currentDraft: Record<string, unknown> = { ...(publishedData as Record<string, unknown>) };
         if (raw) {
           try {
-            currentDraft = JSON.parse(raw) || {};
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+              currentDraft = parsed as Record<string, unknown>;
+            }
           } catch {
-            currentDraft = {};
+            // keep publishedData fallback
           }
         }
         const merged = {
@@ -103,7 +106,7 @@ export const BudgetCadreVieInfrastructuresPage: React.FC = () => {
         window.localStorage.setItem('lfjp-admin-page-data-draft', JSON.stringify(merged));
         window.dispatchEvent(
           new CustomEvent('lfjp_page_data_changed', {
-            detail: { budgetData: updatedBudgetData },
+            detail: { budgetData: updatedBudgetData, source: 'admin_budget_dashboard' },
           })
         );
         window.dispatchEvent(new Event('storage'));
@@ -111,12 +114,17 @@ export const BudgetCadreVieInfrastructuresPage: React.FC = () => {
         if (window.parent && window.parent !== window) {
           try {
             window.parent.postMessage(
-              { type: 'lfjp_budget_data_updated', budgetData: updatedBudgetData, mergedDraft: merged },
-              '*'
+              {
+                type: 'lfjp_budget_data_updated',
+                budgetData: updatedBudgetData,
+                mergedDraft: merged,
+                source: 'admin_budget_dashboard',
+              },
+              window.location.origin
             );
             window.parent.dispatchEvent(
               new CustomEvent('lfjp_page_data_changed', {
-                detail: { budgetData: updatedBudgetData },
+                detail: { budgetData: updatedBudgetData, source: 'admin_budget_dashboard' },
               })
             );
           } catch {
