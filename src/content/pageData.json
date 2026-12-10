@@ -1765,8 +1765,8 @@
   },
   "budgetData": {
     "summaryCards": {
-      "totalInvestment": 688000000,
-      "fundingGap": 2860582,
+      "totalInvestment": 788000000,
+      "fundingGap": 102860582,
       "estimatedCapacity": 685139418
     },
     "projects": [
@@ -1891,8 +1891,8 @@
         "category": "infra",
         "description": "Création de nouvelles surfaces pédagogiques, salles de cours et laboratoires",
         "period": "2029 – 2031",
-        "budget": 200000000,
-        "totalCost": 200000000,
+        "budget": 300000000,
+        "totalCost": 300000000,
         "startYear": 2029,
         "durationYears": 3,
         "isActive": true,
@@ -1953,24 +1953,24 @@
         "capacite": 54000001,
         "leviers": 70042377,
         "recettesTotales": 124042378,
-        "depenses": 121666667,
-        "solde": 2375711
+        "depenses": 155000000,
+        "solde": -30957622
       },
       {
         "year": 2030,
         "capacite": 54000000,
         "leviers": 70042377,
         "recettesTotales": 124042377,
-        "depenses": 66666667,
-        "solde": 57375710
+        "depenses": 100000000,
+        "solde": 24042377
       },
       {
         "year": 2031,
         "capacite": 54000000,
         "leviers": 70042377,
         "recettesTotales": 124042377,
-        "depenses": 66666667,
-        "solde": 57375710
+        "depenses": 100000000,
+        "solde": 24042377
       }
     ],
     "tuitionSimulations": [
@@ -2057,9 +2057,9 @@
         "start": 2029,
         "end": 2031,
         "annualSpend": {
-          "2029": 66666667,
-          "2030": 66666667,
-          "2031": 66666667
+          "2029": 100000000,
+          "2030": 100000000,
+          "2031": 100000000
         }
       },
       {
