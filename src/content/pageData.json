@@ -1765,8 +1765,8 @@
   },
   "budgetData": {
     "summaryCards": {
-      "totalInvestment": 788000000,
-      "fundingGap": 102860582,
+      "totalInvestment": 802000000,
+      "fundingGap": 116860582,
       "estimatedCapacity": 685139418
     },
     "projects": [
@@ -1795,10 +1795,10 @@
         "name": "Couverture terrain de sport",
         "category": "infra",
         "description": "Protection solaire et confort thermique pour les cours d’EPS et compétitions",
-        "period": "2028",
-        "budget": 75000000,
-        "totalCost": 75000000,
-        "startYear": 2028,
+        "period": "2027",
+        "budget": 65000000,
+        "totalCost": 65000000,
+        "startYear": 2027,
         "durationYears": 1,
         "isActive": true,
         "isVariable": true,
@@ -1852,10 +1852,10 @@
         "name": "Solaire terrain de sport",
         "category": "equipment",
         "description": "Installation photovoltaïque complémentaire pour l’autoconsommation énergétique",
-        "period": "2029",
+        "period": "2028",
         "budget": 55000000,
         "totalCost": 55000000,
-        "startYear": 2029,
+        "startYear": 2028,
         "durationYears": 1,
         "isActive": true,
         "isVariable": true,
@@ -1905,13 +1905,13 @@
       },
       {
         "id": "proj-1796481308241",
-        "title": "Salle de sciences et mobilier maternelle",
-        "name": "Salle de sciences et mobilier maternelle",
+        "title": "Salle de sciences",
+        "name": "Salle de sciences",
         "category": "equipment",
         "description": "Nouvelle salle de sciences et mobilier maternelle",
         "period": "2026",
-        "budget": 35000000,
-        "totalCost": 35000000,
+        "budget": 23000000,
+        "totalCost": 23000000,
         "startYear": 2026,
         "durationYears": 1,
         "isActive": true,
@@ -1919,7 +1919,26 @@
         "variableMin": 0,
         "variableMax": 1350000060,
         "color": "from-sky-100 to-sky-50",
-        "link": "/projets/salle-de-sciences-et-mobilier-maternelle",
+        "link": "/projets/salle-de-sciences",
+        "showLink": false
+      },
+      {
+        "id": "proj-1796928370747",
+        "title": "Renouvellement mobilier maternelle",
+        "name": "Renouvellement mobilier maternelle",
+        "category": "equipment",
+        "description": "",
+        "period": "2026 – 2028",
+        "budget": 36000000,
+        "totalCost": 36000000,
+        "startYear": 2026,
+        "durationYears": 3,
+        "isActive": true,
+        "isVariable": true,
+        "variableMin": 0,
+        "variableMax": 500000000,
+        "color": "from-sky-100 to-sky-50",
+        "link": "/projets/renouvellement-mobilier-maternelle",
         "showLink": false
       }
     ],
@@ -1937,24 +1956,24 @@
         "capacite": 37000000,
         "leviers": 70042377,
         "recettesTotales": 107042377,
-        "depenses": 137500000,
-        "solde": -30457623
+        "depenses": 214500000,
+        "solde": -107457623
       },
       {
         "year": 2028,
         "capacite": 62000000,
         "leviers": 70042377,
         "recettesTotales": 132042377,
-        "depenses": 187000000,
-        "solde": -54957623
+        "depenses": 179000000,
+        "solde": -46957623
       },
       {
         "year": 2029,
         "capacite": 54000001,
         "leviers": 70042377,
         "recettesTotales": 124042378,
-        "depenses": 155000000,
-        "solde": -30957622
+        "depenses": 100000000,
+        "solde": 24042378
       },
       {
         "year": 2030,
@@ -2012,10 +2031,10 @@
       },
       {
         "project": "Couverture terrain de sport",
-        "start": 2028,
-        "end": 2028,
+        "start": 2027,
+        "end": 2027,
         "annualSpend": {
-          "2028": 75000000
+          "2027": 65000000
         }
       },
       {
@@ -2037,10 +2056,10 @@
       },
       {
         "project": "Solaire terrain de sport",
-        "start": 2029,
-        "end": 2029,
+        "start": 2028,
+        "end": 2028,
         "annualSpend": {
-          "2029": 55000000
+          "2028": 55000000
         }
       },
       {
@@ -2063,11 +2082,21 @@
         }
       },
       {
-        "project": "Salle de sciences et mobilier maternelle",
+        "project": "Salle de sciences",
         "start": 2026,
         "end": 2026,
         "annualSpend": {
-          "2026": 35000000
+          "2026": 23000000
+        }
+      },
+      {
+        "project": "Renouvellement mobilier maternelle",
+        "start": 2026,
+        "end": 2028,
+        "annualSpend": {
+          "2026": 12000000,
+          "2027": 12000000,
+          "2028": 12000000
         }
       }
     ],
