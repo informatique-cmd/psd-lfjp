@@ -146,8 +146,8 @@ export const BudgetCadreVieInfrastructures: React.FC<BudgetCadreVieInfrastructur
 
   useEffect(() => {
     const handleSync = (e: Event) => {
-      if (!isContentDraftPreview()) return;
-      const customEvent = e as CustomEvent<{ budgetData?: BudgetData }>;
+      const customEvent = e as CustomEvent<{ budgetData?: BudgetData; source?: string }>;
+      if (!isContentDraftPreview() && customEvent.detail?.source !== 'published_sync') return;
       if (customEvent.detail?.budgetData) {
         setBudgetData(customEvent.detail.budgetData);
       }

@@ -43,7 +43,7 @@ import {
 } from '@/data/budgetTransportData';
 import pageDataFile from '@/content/pageData.json';
 import { usePrivilegedAccess } from '@/lib/authAccess';
-import { isContentDraftPreview } from '@/lib/contentDraft';
+import { isContentDraftPreview, markLocalDraftDirty } from '@/lib/contentDraft';
 import { usePublishedPageData } from '@/lib/publishedDataSync';
 
 const XOF_TO_EUR = 655.957;
@@ -291,6 +291,9 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
       if (customEvt.detail?.source === 'admin_budget_dashboard') {
         return;
       }
+      if (customEvt.detail?.source === 'published_sync') {
+        hasLocalEditRef.current = false;
+      }
       if (customEvt.detail?.budgetData) {
         applyIncomingBudget(customEvt.detail.budgetData as BudgetData);
       }
@@ -465,6 +468,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
             budgetData: updatedBudgetData,
           };
           window.localStorage.setItem('lfjp-admin-page-data-draft', JSON.stringify(merged));
+          markLocalDraftDirty();
           window.dispatchEvent(
             new CustomEvent('lfjp_page_data_changed', {
               detail: { budgetData: updatedBudgetData, source: 'admin_budget_dashboard' },

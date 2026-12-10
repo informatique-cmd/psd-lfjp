@@ -47,7 +47,7 @@ import { buildDefaultRubriquePage, normalizeNavPath, resolveNavRubriques } from 
 import { normalizeMediaUrl } from '@/lib/media';
 import publishedPageText from '@/content/pageText.json';
 import { pageTextDraftStorageKey } from '@/lib/pageOverrides';
-import { clearAllDraftStorage } from '@/lib/contentDraft';
+import { clearAllDraftStorage, DRAFT_DIRTY_STORAGE_KEY, markLocalDraftDirty, markServerPublishedSynced } from '@/lib/contentDraft';
 import { APP_BUILD_VERSION } from '@/config/buildVersion';
 import { SITE_PILLARS, type HierarchyPillar, type HierarchySubpage, type HierarchyAxis } from '@/data/siteHierarchy';
 import {
@@ -565,7 +565,7 @@ const Admin = () => {
     }
   }, []);
 
-  // Hydrate Admin state from live /api/content/published when no local draft exists yet
+  // Hydrate Admin state from live /api/content/published when no local draft exists or server version supersedes it
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let active = true;
@@ -597,8 +597,42 @@ const Admin = () => {
         setPages(pubPages.filter(isValidManagedPage));
       });
     }
+
+    const onPublishedPageData = (event: Event) => {
+      if (!active) return;
+      if (window.localStorage.getItem(DRAFT_DIRTY_STORAGE_KEY) === '1') return;
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail && typeof detail === 'object') {
+        const merged = sanitizePageData({ ...defaultPageData, ...detail });
+        setPageDataJson(JSON.stringify(merged, null, 2));
+      }
+    };
+    const onPublishedSiteContent = (event: Event) => {
+      if (!active) return;
+      if (window.localStorage.getItem(DRAFT_DIRTY_STORAGE_KEY) === '1') return;
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail && isRecord(detail.home) && isRecord(detail.visionMissionsValeurs)) {
+        setContent(detail as Content);
+      }
+    };
+    const onPublishedPages = (event: Event) => {
+      if (!active) return;
+      if (window.localStorage.getItem(DRAFT_DIRTY_STORAGE_KEY) === '1') return;
+      const detail = (event as CustomEvent<ManagedPage[]>).detail;
+      if (Array.isArray(detail)) {
+        setPages(detail.filter(isValidManagedPage));
+      }
+    };
+
+    window.addEventListener('lfjp_published_data_loaded', onPublishedPageData);
+    window.addEventListener('lfjp_published_site_content_loaded', onPublishedSiteContent);
+    window.addEventListener('lfjp_published_pages_loaded', onPublishedPages);
+
     return () => {
       active = false;
+      window.removeEventListener('lfjp_published_data_loaded', onPublishedPageData);
+      window.removeEventListener('lfjp_published_site_content_loaded', onPublishedSiteContent);
+      window.removeEventListener('lfjp_published_pages_loaded', onPublishedPages);
     };
   }, []);
 
@@ -653,12 +687,16 @@ const Admin = () => {
     setIsSaving(true);
     setStatus('⏳ Validation des modifications et déploiement vers Vercel (branche principale)...');
     try {
-      await createPullRequest(true, pendingDeployment.draftFiles);
+      const deployResult = await createPullRequest(true, pendingDeployment.draftFiles);
       approveDeploymentRequest(pendingDeployment.id, userProfile.email);
       setPendingDeployment(loadPendingDeploymentRequest());
       if (typeof window !== 'undefined') {
         window.localStorage.setItem('lfjp_app_build_version', APP_BUILD_VERSION);
       }
+      markServerPublishedSynced(
+        deployResult?.version || deployResult?.commitSha,
+        deployResult?.publishedAt
+      );
       if (pendingDeployment.draftFiles?.siteContent) {
         try {
           const parsedSiteContent = JSON.parse(pendingDeployment.draftFiles.siteContent) as Record<string, unknown>;
@@ -827,6 +865,7 @@ const Admin = () => {
         window.localStorage.setItem(draftStorageKey, finalSiteContentStr);
         window.localStorage.setItem(pagesDraftStorageKey, finalPagesStr);
         window.localStorage.setItem(pageTextDraftStorageKey, pageTextJson);
+        markServerPublishedSynced(result?.version || result?.commitSha, result?.publishedAt);
         window.dispatchEvent(new Event('storage'));
       }
       setPageDataJson(finalPageDataStr);
@@ -2314,9 +2353,31 @@ const Admin = () => {
         }),
       });
       const responseText = await response.text();
-      let result: { error?: string; url?: string; number?: number; message?: string };
+      let result: {
+        error?: string;
+        url?: string;
+        number?: number;
+        message?: string;
+        commitSha?: string;
+        version?: string;
+        publishedAt?: number;
+        localOnly?: boolean;
+        commits?: string[];
+      };
       try {
-        result = responseText ? JSON.parse(responseText) as { error?: string; url?: string; number?: number; message?: string } : {};
+        result = responseText
+          ? (JSON.parse(responseText) as {
+              error?: string;
+              url?: string;
+              number?: number;
+              message?: string;
+              commitSha?: string;
+              version?: string;
+              publishedAt?: number;
+              localOnly?: boolean;
+              commits?: string[];
+            })
+          : {};
       } catch {
         throw new Error(
           `L’API a renvoyé une réponse non JSON (HTTP ${response.status}). Vérifiez vos configurations.`
@@ -2481,6 +2542,7 @@ const Admin = () => {
   const saveDraft = (): boolean => {
     const outcome = validateAndSaveDraft();
     if (outcome.ok) {
+      markLocalDraftDirty();
       toast.success('Brouillon enregistré localement', {
         description: 'Vos modifications restent privées jusqu’à la publication en ligne.',
       });

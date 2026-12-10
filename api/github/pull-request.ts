@@ -75,6 +75,8 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         directDeploy: true,
         branch: base,
         commitSha: commit.sha,
+        version: commit.sha,
+        publishedAt: Date.now(),
         commitUrl: commit.html_url,
         message: 'Modifications envoyées vers le site en ligne ! Le code est publié sur GitHub et Vercel actualise le site.',
         commits: [commit.html_url],
@@ -102,10 +104,14 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
         });
         commits.push(commit);
       }
+      const lastSha = commits[commits.length - 1]?.commit?.sha;
       return res.status(200).json({
         success: true,
         directDeploy: true,
         branch: base,
+        commitSha: lastSha,
+        version: lastSha,
+        publishedAt: Date.now(),
         message: 'Déploiement en production réussi ! Les modifications sont publiées sur la branche principale.',
         commits: commits.map((c) => c.commit?.html_url),
       });

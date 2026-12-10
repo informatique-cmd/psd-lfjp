@@ -40,7 +40,8 @@ import {
   type BudgetProject,
 } from '@/data/budgetTransportData';
 import pageDataFile from '@/content/pageData.json';
-import { isContentDraftPreview } from '@/lib/contentDraft';
+import { isContentDraftPreview, useContentDraft } from '@/lib/contentDraft';
+import { usePublishedPageData } from '@/lib/publishedDataSync';
 
 const XOF_TO_EUR = 655.957;
 
@@ -86,24 +87,20 @@ export const ProjectDetailPage: React.FC = () => {
   const navigate = useNavigate();
   const [currency, setCurrency] = useState<'XOF' | 'EUR'>('XOF');
 
-  // Load current budget data (localStorage draft -> pageDataFile -> default)
+  const publishedData = usePublishedPageData(pageDataFile as Record<string, unknown>);
+  const effectivePageData = useContentDraft('lfjp-admin-page-data-draft', publishedData);
+
+  // Load current budget data (localStorage draft in preview -> live published pageData -> default)
   const budgetData = useMemo<BudgetData>(() => {
     if (isContentDraftPreview()) {
-      try {
-        const draft = window.localStorage.getItem('lfjp-admin-page-data-draft');
-        if (draft) {
-          const parsed = JSON.parse(draft);
-          if (parsed?.budgetData?.projects) {
-            return parsed.budgetData as BudgetData;
-          }
-        }
-      } catch {
-        // fallback
+      const draftBudget = (effectivePageData as { budgetData?: BudgetData })?.budgetData;
+      if (draftBudget?.projects) {
+        return draftBudget;
       }
     }
-    const fileBudget = (pageDataFile as { budgetData?: BudgetData }).budgetData;
-    return fileBudget || defaultBudgetData;
-  }, []);
+    const pubBudget = (publishedData as { budgetData?: BudgetData }).budgetData;
+    return pubBudget || defaultBudgetData;
+  }, [effectivePageData, publishedData]);
 
   const projects = useMemo(() => {
     return budgetData.projects || defaultBudgetData.projects;

@@ -695,3 +695,41 @@ test('Deploying budget edits preserves modified values (> 500M FCFA included) ac
   assert.ok(viteSrc.includes('".git"'), 'vite.config.ts /api/github/pull-request must check for .git directory and succeed cleanly in local non-git previews');
 });
 
+test('All browsers immediately receive latest published data without GitHub CDN, useContentDraft, or stale localStorage draft lag', () => {
+  const contentDraftSrc = readFileSync(resolve(rootDir, 'src/lib/contentDraft.ts'), 'utf-8');
+  assert.ok(contentDraftSrc.includes('return preview ? draftValue : fallback;'), 'Public views must immediately reflect async published fallback updates');
+  assert.ok(contentDraftSrc.includes('fallbackKey'), 'useContentDraft must re-sync draftValue when async fallback data changes');
+  assert.ok(contentDraftSrc.includes('markServerPublishedSynced'), 'contentDraft must expose markServerPublishedSynced');
+
+  const publishedSyncSrc = readFileSync(resolve(rootDir, 'src/lib/publishedDataSync.ts'), 'utf-8');
+  assert.ok(publishedSyncSrc.includes('syncPublishedSnapshotAcrossBrowsers'), 'publishedDataSync must override outdated browser local drafts when server version advances');
+  assert.ok(publishedSyncSrc.includes('visibilitychange'), 'publishedDataSync must revalidate published data when returning to an open tab');
+  assert.ok(publishedSyncSrc.includes('fetchPublishedWithRetry'), 'publishedDataSync must retry transient published fetch failures');
+
+  const githubLibSrc = readFileSync(resolve(rootDir, 'api/_github.ts'), 'utf-8');
+  assert.ok(githubLibSrc.includes("cache: 'no-store'"), 'githubRequest must disable fetch caching');
+
+  const publishedApiSrc = readFileSync(resolve(rootDir, 'api/content/published.ts'), 'utf-8');
+  assert.ok(publishedApiSrc.includes('git/ref/heads/'), 'api/content/published.ts must resolve latest commit SHA to bypass GitHub /contents branch CDN cache');
+  assert.ok(publishedApiSrc.includes('Vercel-CDN-Cache-Control'), 'api/content/published.ts must set Vercel-CDN-Cache-Control: no-store');
+  assert.ok(publishedApiSrc.includes('version:') && publishedApiSrc.includes('publishedAt:'), 'api/content/published.ts must return version and publishedAt metadata');
+
+  const viteSrc = readFileSync(resolve(rootDir, 'vite.config.ts'), 'utf-8');
+  assert.ok(viteSrc.includes('configurePreviewServer'), 'vite.config.ts must wire API handlers on preview server too');
+  assert.ok(viteSrc.includes('computeLocalPublishedMeta'), 'vite.config.ts must return deterministic version hash and publishedAt');
+
+  const syncedComponents = [
+    { path: 'src/components/Footer.tsx', hook: 'usePublishedSiteContent' },
+    { path: 'src/components/navigation/Logo.tsx', hook: 'usePublishedSiteContent' },
+    { path: 'src/pages/ProjectDetailPage.tsx', hook: 'usePublishedPageData' },
+    { path: 'src/pages/PlanificationBacBlanc.tsx', hook: 'usePublishedPageData' },
+    { path: 'src/pages/film-annuel/FilmAnnuelLevel.tsx', hook: 'usePublishedPageData' },
+    { path: 'src/components/admin/AdminTransportDashboard.tsx', hook: 'usePublishedPageData' },
+  ];
+  syncedComponents.forEach(({ path: relPath, hook }) => {
+    const src = readFileSync(resolve(rootDir, relPath), 'utf-8');
+    assert.ok(src.includes(hook), `${relPath} must subscribe to ${hook} so all browsers stay in sync`);
+  });
+});
+
+

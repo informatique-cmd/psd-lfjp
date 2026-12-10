@@ -28,7 +28,8 @@ import {
 } from '@/components/ui/table';
 import { filmAnnuelData, FilmAction, FilmPhase } from '@/data/filmAnnuelData';
 import pageDataFile from '@/content/pageData.json';
-import { readContentDraft } from '@/lib/contentDraft';
+import { useContentDraft } from '@/lib/contentDraft';
+import { usePublishedPageData } from '@/lib/publishedDataSync';
 import { ArrowLeft, Home, Filter, Search, Printer, Clock, Users, Layers } from 'lucide-react';
 
 const phases: FilmPhase[] = [
@@ -43,12 +44,15 @@ const phaseColors: Record<FilmPhase, string> = {
   'Finaliser les projets': 'bg-violet-100 text-violet-800',
 };
 
+const fallbackFilmData = {
+  ...pageDataFile,
+  filmAnnuelData: (pageDataFile as { filmAnnuelData?: typeof filmAnnuelData }).filmAnnuelData || filmAnnuelData,
+};
+
 const FilmAnnuelLevel = () => {
   const { niveau } = useParams<{ niveau: string }>();
-  const pageData = readContentDraft('lfjp-admin-page-data-draft', {
-    ...pageDataFile,
-    filmAnnuelData: (pageDataFile as { filmAnnuelData?: typeof filmAnnuelData }).filmAnnuelData || filmAnnuelData,
-  });
+  const publishedData = usePublishedPageData(fallbackFilmData);
+  const pageData = useContentDraft('lfjp-admin-page-data-draft', publishedData);
   const data = (niveau && pageData.filmAnnuelData[niveau]) || undefined;
   const [phaseFilter, setPhaseFilter] = useState<string>('all');
   const [searchTerm, setSearchTerm] = useState('');

@@ -81,6 +81,7 @@ export const getSessionToken = (
 
 export const githubRequest = async (token: string, path: string, init: RequestInit = {}) => {
   const response = await fetch(`https://api.github.com${path}`, {
+    cache: 'no-store',
     ...init,
     headers: {
       Accept: 'application/vnd.github+json',

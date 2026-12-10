@@ -6,18 +6,22 @@ import { Badge } from '@/components/ui/badge';
 import { CalendarDays, Clock, Info, LifeBuoy, Users } from 'lucide-react';
 import { bacBlancSchedule } from '@/data/bacBlancSchedule';
 import pageDataFile from '@/content/pageData.json';
-import { readContentDraft } from '@/lib/contentDraft';
+import { useContentDraft } from '@/lib/contentDraft';
+import { usePublishedPageData } from '@/lib/publishedDataSync';
+
+const fallbackBacBlanc = {
+  ...pageDataFile,
+  bacBlancSchedule: (pageDataFile as { bacBlancSchedule?: typeof bacBlancSchedule }).bacBlancSchedule || bacBlancSchedule,
+  planificationBacBlanc: (pageDataFile as { planificationBacBlanc?: { badge: string; title: string; description: string } }).planificationBacBlanc || {
+    badge: 'Planification des épreuves',
+    title: 'Organisation du bac blanc – session de décembre',
+    description: 'Vue synthétique de l’organisation de la journée du 10 décembre. Chaque carte détaille la surveillance principale, le support dédié et les consignes logistiques pour garantir une couverture complète des salles.',
+  },
+};
 
 const PlanificationBacBlanc = () => {
-  const pageData = readContentDraft('lfjp-admin-page-data-draft', {
-    ...pageDataFile,
-    bacBlancSchedule: (pageDataFile as { bacBlancSchedule?: typeof bacBlancSchedule }).bacBlancSchedule || bacBlancSchedule,
-    planificationBacBlanc: (pageDataFile as { planificationBacBlanc?: { badge: string; title: string; description: string } }).planificationBacBlanc || {
-      badge: 'Planification des épreuves',
-      title: 'Organisation du bac blanc – session de décembre',
-      description: 'Vue synthétique de l’organisation de la journée du 10 décembre. Chaque carte détaille la surveillance principale, le support dédié et les consignes logistiques pour garantir une couverture complète des salles.',
-    },
-  });
+  const publishedData = usePublishedPageData(fallbackBacBlanc);
+  const pageData = useContentDraft('lfjp-admin-page-data-draft', publishedData);
   return (
     <div className="min-h-screen flex flex-col font-raleway bg-gradient-to-b from-[#f5f7fb] via-white to-white">
       <Navbar showLogo={true} />

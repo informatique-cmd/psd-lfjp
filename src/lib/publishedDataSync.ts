@@ -1,10 +1,19 @@
 import { useEffect, useState } from 'react';
 import { sanitizePageData } from '@/lib/pageDataSanitizer';
 import type { ManagedPage } from '@/content/pageTypes';
+import {
+  DRAFT_DIRTY_STORAGE_KEY,
+  DRAFT_UPDATED_AT_STORAGE_KEY,
+  SERVER_PUBLISHED_AT_KEY,
+  SERVER_PUBLISHED_VERSION_KEY,
+} from '@/lib/contentDraft';
 
 let cachedPublishedPageData: Record<string, unknown> | null = null;
 let cachedPublishedSiteContent: Record<string, unknown> | null = null;
 let cachedPublishedPages: ManagedPage[] | null = null;
+let cachedPublishedVersion: string | null = null;
+let lastFetchedAt = 0;
+let listenersAttached = false;
 let inFlightPromise: Promise<{
   pageData: Record<string, unknown> | null;
   siteContent: Record<string, unknown> | null;
@@ -15,6 +24,8 @@ export const invalidatePublishedPageDataCache = () => {
   cachedPublishedPageData = null;
   cachedPublishedSiteContent = null;
   cachedPublishedPages = null;
+  cachedPublishedVersion = null;
+  lastFetchedAt = 0;
   inFlightPromise = null;
 };
 
@@ -51,6 +62,109 @@ export const setPublishedPagesCache = (raw: unknown) => {
   }
 };
 
+const syncPublishedSnapshotAcrossBrowsers = (
+  nextPageData: Record<string, unknown> | null,
+  nextSiteContent: Record<string, unknown> | null,
+  nextPages: ManagedPage[] | null,
+  version: string | null,
+  publishedAt: number | null
+) => {
+  if (typeof window === 'undefined' || !version) return;
+  try {
+    const prevVersion = window.localStorage.getItem(SERVER_PUBLISHED_VERSION_KEY);
+    const isDirty = window.localStorage.getItem(DRAFT_DIRTY_STORAGE_KEY) === '1';
+    const localUpdatedAt = Number(window.localStorage.getItem(DRAFT_UPDATED_AT_STORAGE_KEY) || '0');
+    const serverChanged = version !== prevVersion;
+    const serverStrictlyNewer =
+      typeof publishedAt === 'number' && Number.isFinite(publishedAt) && publishedAt > localUpdatedAt;
+
+    if (serverChanged && (!isDirty || !prevVersion || serverStrictlyNewer)) {
+      const hasAnyStoredDraft = Boolean(
+        window.localStorage.getItem('lfjp-admin-page-data-draft') ||
+          window.localStorage.getItem('lfjp-admin-draft') ||
+          window.localStorage.getItem('lfjp-admin-pages-draft')
+      );
+
+      if (hasAnyStoredDraft) {
+        if (nextPageData) {
+          window.localStorage.setItem('lfjp-admin-page-data-draft', JSON.stringify(nextPageData, null, 2));
+          window.dispatchEvent(
+            new CustomEvent('lfjp_page_data_changed', {
+              detail: { ...nextPageData, source: 'published_sync' },
+            })
+          );
+        }
+        if (nextSiteContent) {
+          window.localStorage.setItem('lfjp-admin-draft', JSON.stringify(nextSiteContent, null, 2));
+          window.dispatchEvent(
+            new CustomEvent('lfjp_site_content_changed', { detail: nextSiteContent })
+          );
+        }
+        if (nextPages) {
+          window.localStorage.setItem('lfjp-admin-pages-draft', JSON.stringify({ pages: nextPages }, null, 2));
+          window.dispatchEvent(
+            new CustomEvent('lfjp_pages_changed', { detail: nextPages })
+          );
+        }
+        window.dispatchEvent(new Event('storage'));
+      }
+
+      window.localStorage.setItem(SERVER_PUBLISHED_VERSION_KEY, version);
+      if (typeof publishedAt === 'number' && Number.isFinite(publishedAt)) {
+        window.localStorage.setItem(SERVER_PUBLISHED_AT_KEY, String(publishedAt));
+      }
+      window.localStorage.setItem(DRAFT_DIRTY_STORAGE_KEY, '0');
+    } else if (!prevVersion) {
+      window.localStorage.setItem(SERVER_PUBLISHED_VERSION_KEY, version);
+      if (typeof publishedAt === 'number' && Number.isFinite(publishedAt)) {
+        window.localStorage.setItem(SERVER_PUBLISHED_AT_KEY, String(publishedAt));
+      }
+    }
+  } catch {
+    // ignore storage access errors
+  }
+};
+
+const fetchPublishedWithRetry = async (): Promise<Response | null> => {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    try {
+      const res = await fetch(`/api/content/published?t=${Date.now()}`, {
+        method: 'GET',
+        cache: 'no-store',
+        headers: {
+          'Cache-Control': 'no-cache, no-store, must-revalidate',
+          Pragma: 'no-cache',
+        },
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      if (res.ok) return res;
+    } catch {
+      clearTimeout(timeout);
+    }
+    if (attempt === 0) {
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    }
+  }
+  return null;
+};
+
+const ensureRevalidationListeners = () => {
+  if (typeof window === 'undefined' || listenersAttached) return;
+  listenersAttached = true;
+
+  const revalidateIfNeeded = () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+    if (Date.now() - lastFetchedAt < 8000) return;
+    void fetchAllPublishedBundle(true);
+  };
+
+  window.addEventListener('focus', revalidateIfNeeded);
+  document.addEventListener('visibilitychange', revalidateIfNeeded);
+};
+
 const fetchAllPublishedBundle = async (
   force = false
 ): Promise<{
@@ -58,6 +172,8 @@ const fetchAllPublishedBundle = async (
   siteContent: Record<string, unknown> | null;
   pages: ManagedPage[] | null;
 }> => {
+  ensureRevalidationListeners();
+
   if (!force && (cachedPublishedPageData || cachedPublishedSiteContent || cachedPublishedPages)) {
     return {
       pageData: cachedPublishedPageData,
@@ -71,21 +187,34 @@ const fetchAllPublishedBundle = async (
 
   inFlightPromise = (async () => {
     try {
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 3000);
-      const res = await fetch(`/api/content/published?t=${Date.now()}`, {
-        method: 'GET',
-        cache: 'no-store',
-        headers: { 'Cache-Control': 'no-cache' },
-        signal: controller.signal,
-      });
-      clearTimeout(timeout);
-      if (!res.ok) return { pageData: null, siteContent: null, pages: null };
+      const res = await fetchPublishedWithRetry();
+      if (!res) return { pageData: cachedPublishedPageData, siteContent: cachedPublishedSiteContent, pages: cachedPublishedPages };
+
       const json = (await res.json()) as {
         pageData?: unknown;
         siteContent?: unknown;
         pages?: unknown;
+        version?: unknown;
+        sha?: unknown;
+        publishedAt?: unknown;
       };
+
+      const version =
+        typeof json?.version === 'string' && json.version
+          ? json.version
+          : typeof json?.sha === 'string' && json.sha
+            ? json.sha
+            : null;
+      const publishedAt =
+        typeof json?.publishedAt === 'number' && Number.isFinite(json.publishedAt)
+          ? json.publishedAt
+          : null;
+
+      lastFetchedAt = Date.now();
+      const versionChanged = Boolean(version && version !== cachedPublishedVersion);
+      if (version) {
+        cachedPublishedVersion = version;
+      }
 
       let nextPageData: Record<string, unknown> | null = null;
       let nextSiteContent: Record<string, unknown> | null = null;
@@ -93,37 +222,65 @@ const fetchAllPublishedBundle = async (
 
       if (json?.pageData && typeof json.pageData === 'object' && !Array.isArray(json.pageData)) {
         nextPageData = sanitizePageData(json.pageData);
-        cachedPublishedPageData = nextPageData;
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(
-            new CustomEvent('lfjp_published_data_loaded', { detail: nextPageData })
-          );
+        const prevSerialized = cachedPublishedPageData ? JSON.stringify(cachedPublishedPageData) : '';
+        const nextSerialized = JSON.stringify(nextPageData);
+        if (versionChanged || prevSerialized !== nextSerialized) {
+          cachedPublishedPageData = nextPageData;
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('lfjp_published_data_loaded', { detail: nextPageData })
+            );
+          }
         }
       }
 
       if (json?.siteContent && typeof json.siteContent === 'object' && !Array.isArray(json.siteContent)) {
         nextSiteContent = json.siteContent as Record<string, unknown>;
-        cachedPublishedSiteContent = nextSiteContent;
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(
-            new CustomEvent('lfjp_published_site_content_loaded', { detail: nextSiteContent })
-          );
+        const prevSerialized = cachedPublishedSiteContent ? JSON.stringify(cachedPublishedSiteContent) : '';
+        const nextSerialized = JSON.stringify(nextSiteContent);
+        if (versionChanged || prevSerialized !== nextSerialized) {
+          cachedPublishedSiteContent = nextSiteContent;
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('lfjp_published_site_content_loaded', { detail: nextSiteContent })
+            );
+          }
         }
       }
 
       if (Array.isArray(json?.pages)) {
         nextPages = json.pages as ManagedPage[];
-        cachedPublishedPages = nextPages;
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(
-            new CustomEvent('lfjp_published_pages_loaded', { detail: nextPages })
-          );
+        const prevSerialized = cachedPublishedPages ? JSON.stringify(cachedPublishedPages) : '';
+        const nextSerialized = JSON.stringify(nextPages);
+        if (versionChanged || prevSerialized !== nextSerialized) {
+          cachedPublishedPages = nextPages;
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('lfjp_published_pages_loaded', { detail: nextPages })
+            );
+          }
         }
       }
 
-      return { pageData: nextPageData, siteContent: nextSiteContent, pages: nextPages };
+      syncPublishedSnapshotAcrossBrowsers(
+        nextPageData,
+        nextSiteContent,
+        nextPages,
+        version,
+        publishedAt
+      );
+
+      return {
+        pageData: nextPageData || cachedPublishedPageData,
+        siteContent: nextSiteContent || cachedPublishedSiteContent,
+        pages: nextPages || cachedPublishedPages,
+      };
     } catch {
-      return { pageData: null, siteContent: null, pages: null };
+      return {
+        pageData: cachedPublishedPageData,
+        siteContent: cachedPublishedSiteContent,
+        pages: cachedPublishedPages,
+      };
     } finally {
       inFlightPromise = null;
     }

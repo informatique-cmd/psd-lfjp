@@ -2,10 +2,12 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import siteContent from '@/content/siteContent.json';
-import { readContentDraft } from '@/lib/contentDraft';
+import { useContentDraft } from '@/lib/contentDraft';
+import { usePublishedSiteContent } from '@/lib/publishedDataSync';
 
 const Footer = () => {
-  const content = readContentDraft('lfjp-admin-draft', siteContent);
+  const publishedSiteContent = usePublishedSiteContent(siteContent as unknown as Record<string, unknown>);
+  const content = useContentDraft('lfjp-admin-draft', publishedSiteContent) as typeof siteContent;
   return (
     <footer className="bg-french-blue text-white py-12">
       <div className="container mx-auto px-6">

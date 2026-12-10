@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   BusFront,
   Plus,
@@ -17,7 +17,8 @@ import {
 } from '@/data/budgetTransportData';
 import pageDataFile from '@/content/pageData.json';
 import { usePrivilegedAccess } from '@/lib/authAccess';
-import { isContentDraftPreview } from '@/lib/contentDraft';
+import { isContentDraftPreview, markLocalDraftDirty } from '@/lib/contentDraft';
+import { usePublishedPageData } from '@/lib/publishedDataSync';
 
 /**
  * Automatically calculates integer percentages that sum to EXACTLY 100%
@@ -112,8 +113,11 @@ export const AdminTransportDashboard: React.FC<AdminTransportDashboardProps> = (
   onSwitchToVitrine,
 }) => {
   const { isPrivileged, showEditorControls } = usePrivilegedAccess();
-  // Helper to load current transport data prioritizing localStorage draft then pageData.json then defaults
-  const loadCurrentTransport = (): TransportData => {
+  const publishedData = usePublishedPageData(pageDataFile as Record<string, unknown>);
+  const hasLocalEditRef = useRef(false);
+
+  // Helper to load current transport data prioritizing localStorage draft then live publishedData then defaults
+  const loadCurrentTransport = useCallback((): TransportData => {
     if (isContentDraftPreview()) {
       try {
         const saved = window.localStorage.getItem('lfjp-admin-page-data-draft');
@@ -139,7 +143,7 @@ export const AdminTransportDashboard: React.FC<AdminTransportDashboardProps> = (
         // fallback
       }
     }
-    const fileTransport = (pageDataFile as { transportData?: TransportData }).transportData;
+    const fileTransport = (publishedData as { transportData?: TransportData }).transportData;
     if (fileTransport?.communes && Array.isArray(fileTransport.communes) && fileTransport.communes.length > 0) {
       const balanced = calculateDynamicCommunesPercentages(fileTransport.communes);
       return {
@@ -157,10 +161,15 @@ export const AdminTransportDashboard: React.FC<AdminTransportDashboardProps> = (
       communes: balancedDefault,
       stats: deriveStatsFromCommunes(balancedDefault),
     };
-  };
+  }, [publishedData]);
 
   const [transport, setTransport] = useState<TransportData>(loadCurrentTransport);
   const [, setSaveStatus] = useState<'saved' | 'saving' | 'synced'>('synced');
+
+  useEffect(() => {
+    if (hasLocalEditRef.current) return;
+    setTransport(loadCurrentTransport());
+  }, [loadCurrentTransport]);
 
   // Sync state if draft changes in another tab/window
   useEffect(() => {
@@ -186,12 +195,14 @@ export const AdminTransportDashboard: React.FC<AdminTransportDashboardProps> = (
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('lfjp_page_data_changed', handleSync);
     };
-  }, []);
+  }, [loadCurrentTransport]);
 
   // Broadcast and persist changes
   const persistChanges = useCallback(
     (nextTransport: TransportData) => {
       if (!isPrivileged || !showEditorControls) return;
+      hasLocalEditRef.current = true;
+      markLocalDraftDirty();
       setTransport(nextTransport);
       setSaveStatus('saving');
       try {

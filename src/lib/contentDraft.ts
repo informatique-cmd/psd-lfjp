@@ -1,6 +1,38 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { APP_BUILD_VERSION } from '@/config/buildVersion';
 import { isPrivilegedUser, shouldShowEditorControls } from '@/lib/authAccess';
+
+export const DRAFT_DIRTY_STORAGE_KEY = 'lfjp_draft_dirty';
+export const DRAFT_UPDATED_AT_STORAGE_KEY = 'lfjp_draft_updated_at';
+export const SERVER_PUBLISHED_VERSION_KEY = 'lfjp_server_published_version';
+export const SERVER_PUBLISHED_AT_KEY = 'lfjp_server_published_at';
+
+export const markLocalDraftDirty = () => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(DRAFT_DIRTY_STORAGE_KEY, '1');
+    window.localStorage.setItem(DRAFT_UPDATED_AT_STORAGE_KEY, String(Date.now()));
+  } catch {
+    // ignore storage errors
+  }
+};
+
+export const markServerPublishedSynced = (version?: string, publishedAt?: number) => {
+  if (typeof window === 'undefined') return;
+  try {
+    if (version) {
+      window.localStorage.setItem(SERVER_PUBLISHED_VERSION_KEY, version);
+    }
+    window.localStorage.setItem(
+      SERVER_PUBLISHED_AT_KEY,
+      String(publishedAt && Number.isFinite(publishedAt) ? publishedAt : Date.now())
+    );
+    window.localStorage.setItem(DRAFT_DIRTY_STORAGE_KEY, '0');
+    window.localStorage.setItem(DRAFT_UPDATED_AT_STORAGE_KEY, String(Date.now()));
+  } catch {
+    // ignore storage errors
+  }
+};
 
 export const isContentDraftPreview = (): boolean =>
   typeof window !== 'undefined' &&
@@ -18,6 +50,8 @@ export const clearAllDraftStorage = () => {
     window.localStorage.removeItem('lfjp-admin-rubriques-v4');
     window.localStorage.removeItem('lfjp-admin-rubriques-v5');
     window.localStorage.removeItem('lfjp_preview_active');
+    window.localStorage.removeItem(DRAFT_DIRTY_STORAGE_KEY);
+    window.localStorage.removeItem(DRAFT_UPDATED_AT_STORAGE_KEY);
     window.sessionStorage.removeItem('lfjp-preview-mode');
     window.sessionStorage.removeItem('lfjp_preview_active');
     window.dispatchEvent(new Event('storage'));
@@ -50,12 +84,29 @@ export const readContentDraft = <T,>(key: string, fallback: T): T => {
 };
 
 export const useContentDraft = <T,>(key: string, fallback: T): T => {
-  const [value, setValue] = useState(() => readContentDraft(key, fallback));
+  const preview = isContentDraftPreview();
+  const [draftValue, setDraftValue] = useState<T>(() => readContentDraft(key, fallback));
+  const fallbackRef = useRef(fallback);
+  fallbackRef.current = fallback;
+
+  const fallbackKey = useMemo(() => {
+    try {
+      return JSON.stringify(fallback);
+    } catch {
+      return '';
+    }
+  }, [fallback]);
+
+  useEffect(() => {
+    if (!isContentDraftPreview()) return;
+    setDraftValue(readContentDraft(key, fallbackRef.current));
+  }, [key, fallbackKey]);
+
   useEffect(() => {
     const refresh = (event?: StorageEvent | Event) => {
       const storageKey = event && 'key' in event ? (event as StorageEvent).key : null;
       if (!storageKey || storageKey === key) {
-        setValue(readContentDraft(key, fallback));
+        setDraftValue(readContentDraft(key, fallbackRef.current));
       }
     };
     window.addEventListener('storage', refresh);
@@ -63,13 +114,16 @@ export const useContentDraft = <T,>(key: string, fallback: T): T => {
     window.addEventListener('lfjp_site_content_changed', refresh);
     window.addEventListener('lfjp_pages_changed', refresh);
     window.addEventListener('lfjp_draft_cleared', refresh);
+    window.addEventListener('lfjp_auth_changed', refresh);
     return () => {
       window.removeEventListener('storage', refresh);
       window.removeEventListener('lfjp_page_data_changed', refresh);
       window.removeEventListener('lfjp_site_content_changed', refresh);
       window.removeEventListener('lfjp_pages_changed', refresh);
       window.removeEventListener('lfjp_draft_cleared', refresh);
+      window.removeEventListener('lfjp_auth_changed', refresh);
     };
-  }, [fallback, key]);
-  return value;
+  }, [key]);
+
+  return preview ? draftValue : fallback;
 };
