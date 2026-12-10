@@ -43,7 +43,7 @@ export const defaultPsdAxesData: PsdAxesData = {
     shortTitle: 'Axe 1 · Bien-être',
     title: 'AXE 1 – BIEN-ÊTRE ET EXPÉRIENCE DE LA COMMUNAUTÉ ÉDUCATIVE',
     subtitle: "Renforcer un cadre scolaire propice à l'épanouissement, à l'inclusion et à la cohésion",
-    budgetMillions: 775,
+    budgetMillions: 688,
     objectives: [
       {
         title: 'Bien-être et accompagnement des élèves',

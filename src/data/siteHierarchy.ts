@@ -80,7 +80,7 @@ export const SITE_PILLARS: HierarchyPillar[] = [
         subpages: [
           {
             path: '/budget-cadre-vie-infrastructures',
-            name: 'Budget d’amélioration & Financements (775M FCFA)',
+            name: 'Budget d’amélioration & Financements (688M FCFA)',
             description: 'Tableau de bord financier, cash-flow 2026-2030, investissements et leviers ANEFE/écolages',
           },
           {

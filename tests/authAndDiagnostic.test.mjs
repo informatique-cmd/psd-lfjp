@@ -644,9 +644,19 @@ test('Budget project inputs and sliders have no 250M cap and recalculate 300M+ F
   assert.ok(!budgetDataFile.includes('variableMax: 250000000'), 'Default budget projects must NOT be capped at 250 M FCFA');
 
   const pageDataRaw = JSON.parse(readFileSync(resolve(rootDir, 'src/content/pageData.json'), 'utf-8'));
+  assert.equal(pageDataRaw.budgetData.summaryCards.totalInvestment, 688000000);
+  assert.equal(pageDataRaw.budgetData.summaryCards.fundingGap, 2860582);
+  assert.equal(pageDataRaw.budgetData.summaryCards.estimatedCapacity, 685139418);
+  assert.equal(pageDataRaw.budgetData.projects.length, 8);
+  const sumProjects = pageDataRaw.budgetData.projects.reduce((acc, p) => acc + (Number(p.totalCost) || 0), 0);
+  assert.equal(sumProjects, 688000000, 'Sum of 8 budget projects must equal 688 000 000 FCFA');
   for (const p of pageDataRaw.budgetData.projects) {
     assert.ok((p.variableMax || 0) >= 500000000, `Project ${p.id} variableMax must be >= 500000000`);
   }
+
+  assert.ok(budgetDataFile.includes('totalInvestment: 688000000'), 'defaultBudgetData must match 688M official dataset');
+  assert.ok(budgetDataFile.includes('fundingGap: 2860582'), 'defaultBudgetData fundingGap must match 2 860 582 FCFA');
+  assert.ok(budgetDataFile.includes('Salle de sciences et mobilier maternelle'), 'defaultBudgetData must include Salle de sciences et mobilier maternelle');
 
   const chartCard = readFileSync(resolve(rootDir, 'src/components/budget/CashflowBarChartCard.tsx'), 'utf-8');
   assert.ok(chartCard.includes('extendedYears'), 'CashflowBarChartCard must dynamically plot extended years (> 2030) when expenses exist');

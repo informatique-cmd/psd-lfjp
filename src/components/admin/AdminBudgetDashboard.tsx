@@ -80,7 +80,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
     return !projects || !Array.isArray(projects);
   }, []);
 
-  // Load initial budget data from pageData or draft, prioritizing official 775M dataset
+  // Load initial budget data from pageData or draft, prioritizing official 688M dataset
   const initialData = useMemo<BudgetData>(() => {
     if (isContentDraftPreview()) {
       try {
@@ -254,7 +254,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
     };
   }, [normalizeProjects]);
 
-  // Currency Formatter Helper matching official screenshots (e.g. 775 000 000 FCFA)
+  // Currency Formatter Helper matching official screenshots (e.g. 688 000 000 FCFA)
   const formatCurrency = useCallback(
     (value: number, curr?: 'XOF' | 'EUR') => {
       const targetCurr = curr || currency;
@@ -1397,7 +1397,8 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
                             <div
                               key={y}
                               onClick={() => handleCalendarCellClick(project, y)}
-                              className={`relative flex items-center justify-center px-1 py-1 text-[10px] font-bold tabular-nums rounded cursor-pointer transition-all ${
+                              style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+                              className={`relative flex items-center justify-center px-1 py-1 text-[10px] font-bold tabular-nums rounded cursor-pointer transition-all [print-color-adjust:exact] ${
                                 isActiveYear
                                   ? `${cellBg} text-white shadow-xs hover:brightness-110`
                                   : 'hover:bg-slate-200/70 text-slate-300'

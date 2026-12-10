@@ -571,19 +571,19 @@ export const BudgetCadreVieInfrastructures: React.FC<BudgetCadreVieInfrastructur
             </div>
 
             <div className="overflow-x-auto rounded-xl border border-slate-100">
-              <table className="w-full divide-y divide-slate-100 text-xs sm:text-sm text-left border-collapse">
-                <thead className="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-500">
+              <table className="w-full divide-y divide-slate-100 text-[11px] sm:text-xs text-left border-collapse">
+                <thead className="bg-slate-50 text-[10px] uppercase tracking-wider text-slate-500">
                   <tr>
-                    <th className="px-3.5 py-2.5 font-semibold">Année</th>
-                    <th className="px-3.5 py-2.5 text-right font-semibold">Capacité (base)</th>
-                    <th className="px-3.5 py-2.5 text-right font-semibold">Leviers écolages</th>
-                    <th className="px-3.5 py-2.5 text-right font-semibold text-slate-700">
+                    <th className="px-2 sm:px-3 py-2.5 font-semibold">Année</th>
+                    <th className="px-2 sm:px-3 py-2.5 text-right font-semibold">Capacité (base)</th>
+                    <th className="px-2 sm:px-3 py-2.5 text-right font-semibold">Leviers écolages</th>
+                    <th className="px-2 sm:px-3 py-2.5 text-right font-semibold text-slate-700">
                       Recettes totales
                     </th>
-                    <th className="px-3.5 py-2.5 text-right font-semibold text-rose-600">
+                    <th className="px-2 sm:px-3 py-2.5 text-right font-semibold text-rose-600">
                       Dépenses projets
                     </th>
-                    <th className="px-3.5 py-2.5 text-right font-semibold">Solde</th>
+                    <th className="px-2 sm:px-3 py-2.5 text-right font-semibold">Solde</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 bg-white">
@@ -591,23 +591,23 @@ export const BudgetCadreVieInfrastructures: React.FC<BudgetCadreVieInfrastructur
                     const isPositive = row.soldeXOF >= 0;
                     return (
                       <tr key={row.year} className="hover:bg-slate-50/80 transition-colors">
-                        <td className="px-3.5 py-2.5 font-bold text-slate-900 tabular-nums">
+                        <td className="px-2 sm:px-3 py-2.5 font-bold text-slate-900 tabular-nums">
                           {row.year}
                         </td>
-                        <td className="px-3.5 py-2.5 text-right text-slate-700 tabular-nums whitespace-nowrap">
+                        <td className="px-2 sm:px-3 py-2.5 text-right text-slate-700 tabular-nums whitespace-nowrap">
                           {formatCurrency(row.baseCapXOF)}
                         </td>
-                        <td className="px-3.5 py-2.5 text-right text-slate-700 tabular-nums whitespace-nowrap">
+                        <td className="px-2 sm:px-3 py-2.5 text-right text-slate-700 tabular-nums whitespace-nowrap">
                           {formatCurrency(row.leviersXOF)}
                         </td>
-                        <td className="px-3.5 py-2.5 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
+                        <td className="px-2 sm:px-3 py-2.5 text-right font-semibold text-slate-900 tabular-nums whitespace-nowrap">
                           {formatCurrency(row.capaciteXOF)}
                         </td>
-                        <td className="px-3.5 py-2.5 text-right font-medium text-rose-600 tabular-nums whitespace-nowrap">
+                        <td className="px-2 sm:px-3 py-2.5 text-right font-medium text-rose-600 tabular-nums whitespace-nowrap">
                           {formatCurrency(row.depensesXOF)}
                         </td>
                         <td
-                          className={`px-3.5 py-2.5 text-right font-bold tabular-nums whitespace-nowrap ${
+                          className={`px-2 sm:px-3 py-2.5 text-right font-bold tabular-nums whitespace-nowrap ${
                             isPositive ? 'text-emerald-700' : 'text-rose-600'
                           }`}
                         >
@@ -686,10 +686,14 @@ export const BudgetCadreVieInfrastructures: React.FC<BudgetCadreVieInfrastructur
                               <span className="sm:hidden text-[10px] font-semibold text-slate-500 tabular-nums">
                                 {y}
                               </span>
-                              <div className="relative h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
+                              <div
+                                className="relative h-2.5 w-full rounded-full bg-slate-100 overflow-hidden [print-color-adjust:exact]"
+                                style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
+                              >
                                 {isActiveThisYear && (
                                   <div
-                                    className={`absolute inset-0 rounded-full ${barTone}`}
+                                    className={`absolute inset-0 rounded-full ${barTone} [print-color-adjust:exact]`}
+                                    style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
                                   />
                                 )}
                               </div>

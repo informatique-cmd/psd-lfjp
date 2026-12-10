@@ -6583,7 +6583,7 @@ const Admin = () => {
                   {
                     id: 'axe1' as const,
                     label: 'Axe 1 · Bien-être & Cadre de Vie',
-                    badge: '15 fiches · Budget 775M · Transport',
+                    badge: '15 fiches · Budget 688M · Transport',
                     icon: Target,
                   },
                   {
@@ -6858,7 +6858,7 @@ const Admin = () => {
                                           onClick={() => setAxe1SubTab('budget')}
                                           className="h-7 text-xs bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
                                         >
-                                          <Coins className="mr-1 h-3 w-3" /> Gérer le Budget (775M)
+                                          <Coins className="mr-1 h-3 w-3" /> Gérer le Budget (688M)
                                         </Button>
                                       )}
                                       {isTransport && (
@@ -7927,7 +7927,7 @@ const Admin = () => {
                             {
                               id: 'axe1' as const,
                               title: 'Axe 1 · Bien-être & Cadre de Vie',
-                              desc: 'Infrastructures, Budget 775M, Transport, Santé, Climat scolaire',
+                              desc: 'Infrastructures, Budget 688M, Transport, Santé, Climat scolaire',
                               count: '15 fiches',
                               color: 'border-emerald-200 bg-emerald-50/50 hover:bg-emerald-50',
                               textColor: 'text-emerald-800',
