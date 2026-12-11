@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { sanitizePageData } from '@/lib/pageDataSanitizer';
 import type { ManagedPage } from '@/content/pageTypes';
+import type { PageTextOverrides } from '@/lib/pageOverrides';
 import {
   DRAFT_DIRTY_STORAGE_KEY,
   DRAFT_UPDATED_AT_STORAGE_KEY,
@@ -11,6 +12,7 @@ import {
 let cachedPublishedPageData: Record<string, unknown> | null = null;
 let cachedPublishedSiteContent: Record<string, unknown> | null = null;
 let cachedPublishedPages: ManagedPage[] | null = null;
+let cachedPublishedPageText: PageTextOverrides | null = null;
 let cachedPublishedVersion: string | null = null;
 let lastFetchedAt = 0;
 let listenersAttached = false;
@@ -18,12 +20,14 @@ let inFlightPromise: Promise<{
   pageData: Record<string, unknown> | null;
   siteContent: Record<string, unknown> | null;
   pages: ManagedPage[] | null;
+  pageText: PageTextOverrides | null;
 }> | null = null;
 
 export const invalidatePublishedPageDataCache = () => {
   cachedPublishedPageData = null;
   cachedPublishedSiteContent = null;
   cachedPublishedPages = null;
+  cachedPublishedPageText = null;
   cachedPublishedVersion = null;
   lastFetchedAt = 0;
   inFlightPromise = null;
@@ -62,10 +66,22 @@ export const setPublishedPagesCache = (raw: unknown) => {
   }
 };
 
+export const setPublishedPageTextCache = (raw: unknown) => {
+  if (raw && typeof raw === 'object' && !Array.isArray(raw)) {
+    cachedPublishedPageText = raw as PageTextOverrides;
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(
+        new CustomEvent('lfjp_published_page_text_loaded', { detail: cachedPublishedPageText })
+      );
+    }
+  }
+};
+
 const syncPublishedSnapshotAcrossBrowsers = (
   nextPageData: Record<string, unknown> | null,
   nextSiteContent: Record<string, unknown> | null,
   nextPages: ManagedPage[] | null,
+  nextPageText: PageTextOverrides | null,
   version: string | null,
   publishedAt: number | null
 ) => {
@@ -82,7 +98,8 @@ const syncPublishedSnapshotAcrossBrowsers = (
       const hasAnyStoredDraft = Boolean(
         window.localStorage.getItem('lfjp-admin-page-data-draft') ||
           window.localStorage.getItem('lfjp-admin-draft') ||
-          window.localStorage.getItem('lfjp-admin-pages-draft')
+          window.localStorage.getItem('lfjp-admin-pages-draft') ||
+          window.localStorage.getItem('lfjp-admin-page-text-draft')
       );
 
       if (hasAnyStoredDraft) {
@@ -105,6 +122,9 @@ const syncPublishedSnapshotAcrossBrowsers = (
           window.dispatchEvent(
             new CustomEvent('lfjp_pages_changed', { detail: nextPages })
           );
+        }
+        if (nextPageText) {
+          window.localStorage.setItem('lfjp-admin-page-text-draft', JSON.stringify(nextPageText, null, 2));
         }
         window.dispatchEvent(new Event('storage'));
       }
@@ -165,20 +185,31 @@ const ensureRevalidationListeners = () => {
   document.addEventListener('visibilitychange', revalidateIfNeeded);
 };
 
+export const revalidatePublishedIfStale = () => {
+  if (typeof window === 'undefined') return;
+  if (Date.now() - lastFetchedAt < 8000) return;
+  void fetchAllPublishedBundle(true);
+};
+
 const fetchAllPublishedBundle = async (
   force = false
 ): Promise<{
   pageData: Record<string, unknown> | null;
   siteContent: Record<string, unknown> | null;
   pages: ManagedPage[] | null;
+  pageText: PageTextOverrides | null;
 }> => {
   ensureRevalidationListeners();
 
-  if (!force && (cachedPublishedPageData || cachedPublishedSiteContent || cachedPublishedPages)) {
+  if (
+    !force &&
+    (cachedPublishedPageData || cachedPublishedSiteContent || cachedPublishedPages || cachedPublishedPageText)
+  ) {
     return {
       pageData: cachedPublishedPageData,
       siteContent: cachedPublishedSiteContent,
       pages: cachedPublishedPages,
+      pageText: cachedPublishedPageText,
     };
   }
   if (!force && inFlightPromise) {
@@ -188,12 +219,20 @@ const fetchAllPublishedBundle = async (
   inFlightPromise = (async () => {
     try {
       const res = await fetchPublishedWithRetry();
-      if (!res) return { pageData: cachedPublishedPageData, siteContent: cachedPublishedSiteContent, pages: cachedPublishedPages };
+      if (!res) {
+        return {
+          pageData: cachedPublishedPageData,
+          siteContent: cachedPublishedSiteContent,
+          pages: cachedPublishedPages,
+          pageText: cachedPublishedPageText,
+        };
+      }
 
       const json = (await res.json()) as {
         pageData?: unknown;
         siteContent?: unknown;
         pages?: unknown;
+        pageText?: unknown;
         version?: unknown;
         sha?: unknown;
         publishedAt?: unknown;
@@ -219,6 +258,7 @@ const fetchAllPublishedBundle = async (
       let nextPageData: Record<string, unknown> | null = null;
       let nextSiteContent: Record<string, unknown> | null = null;
       let nextPages: ManagedPage[] | null = null;
+      let nextPageText: PageTextOverrides | null = null;
 
       if (json?.pageData && typeof json.pageData === 'object' && !Array.isArray(json.pageData)) {
         nextPageData = sanitizePageData(json.pageData);
@@ -262,10 +302,25 @@ const fetchAllPublishedBundle = async (
         }
       }
 
+      if (json?.pageText && typeof json.pageText === 'object' && !Array.isArray(json.pageText)) {
+        nextPageText = json.pageText as PageTextOverrides;
+        const prevSerialized = cachedPublishedPageText ? JSON.stringify(cachedPublishedPageText) : '';
+        const nextSerialized = JSON.stringify(nextPageText);
+        if (versionChanged || prevSerialized !== nextSerialized) {
+          cachedPublishedPageText = nextPageText;
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('lfjp_published_page_text_loaded', { detail: nextPageText })
+            );
+          }
+        }
+      }
+
       syncPublishedSnapshotAcrossBrowsers(
         nextPageData,
         nextSiteContent,
         nextPages,
+        nextPageText,
         version,
         publishedAt
       );
@@ -274,12 +329,14 @@ const fetchAllPublishedBundle = async (
         pageData: nextPageData || cachedPublishedPageData,
         siteContent: nextSiteContent || cachedPublishedSiteContent,
         pages: nextPages || cachedPublishedPages,
+        pageText: nextPageText || cachedPublishedPageText,
       };
     } catch {
       return {
         pageData: cachedPublishedPageData,
         siteContent: cachedPublishedSiteContent,
         pages: cachedPublishedPages,
+        pageText: cachedPublishedPageText,
       };
     } finally {
       inFlightPromise = null;
@@ -288,6 +345,8 @@ const fetchAllPublishedBundle = async (
 
   return inFlightPromise;
 };
+
+export const fetchPublishedBundle = fetchAllPublishedBundle;
 
 export const fetchLatestPublishedPageData = async (
   force = false
@@ -308,6 +367,13 @@ export const fetchLatestPublishedPages = async (
 ): Promise<ManagedPage[] | null> => {
   const bundle = await fetchAllPublishedBundle(force);
   return bundle.pages;
+};
+
+export const fetchLatestPublishedPageText = async (
+  force = false
+): Promise<PageTextOverrides | null> => {
+  const bundle = await fetchAllPublishedBundle(force);
+  return bundle.pageText;
 };
 
 export const usePublishedPageData = <T extends Record<string, unknown>>(fallback: T): T => {
@@ -335,8 +401,10 @@ export const usePublishedPageData = <T extends Record<string, unknown>>(fallback
     };
   }, []);
 
-  if (!published) return fallback;
-  return { ...fallback, ...published } as T;
+  return useMemo(() => {
+    if (!published) return fallback;
+    return { ...fallback, ...published } as T;
+  }, [fallback, published]);
 };
 
 export const usePublishedSiteContent = <T extends Record<string, unknown>>(fallback: T): T => {
@@ -364,8 +432,10 @@ export const usePublishedSiteContent = <T extends Record<string, unknown>>(fallb
     };
   }, []);
 
-  if (!published) return fallback;
-  return { ...fallback, ...published } as T;
+  return useMemo(() => {
+    if (!published) return fallback;
+    return { ...fallback, ...published } as T;
+  }, [fallback, published]);
 };
 
 export const usePublishedPages = (fallback: ManagedPage[]): ManagedPage[] => {
@@ -392,4 +462,35 @@ export const usePublishedPages = (fallback: ManagedPage[]): ManagedPage[] => {
   }, []);
 
   return published || fallback;
+};
+
+export const usePublishedPageText = (fallback: PageTextOverrides): PageTextOverrides => {
+  const [published, setPublished] = useState<PageTextOverrides | null>(
+    () => cachedPublishedPageText
+  );
+
+  useEffect(() => {
+    let active = true;
+    const handleLoaded = (e: Event) => {
+      const detail = (e as CustomEvent<PageTextOverrides>).detail;
+      if (active && detail && typeof detail === 'object' && !Array.isArray(detail)) {
+        setPublished(detail);
+      }
+    };
+    window.addEventListener('lfjp_published_page_text_loaded', handleLoaded);
+    fetchLatestPublishedPageText().then((data) => {
+      if (active && data && typeof data === 'object') {
+        setPublished(data);
+      }
+    });
+    return () => {
+      active = false;
+      window.removeEventListener('lfjp_published_page_text_loaded', handleLoaded);
+    };
+  }, []);
+
+  return useMemo(() => {
+    if (!published) return fallback;
+    return { ...fallback, ...published };
+  }, [fallback, published]);
 };

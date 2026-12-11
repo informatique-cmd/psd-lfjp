@@ -645,6 +645,15 @@ export const sanitizePageData = (raw: unknown): Record<string, unknown> => {
       description: typeof next.planificationBacBlanc.description === 'string' ? next.planificationBacBlanc.description : '',
     };
   }
+  if (isRecord(next.diagnosticMeta)) {
+    next.diagnosticMeta = {
+      heroTitle: typeof next.diagnosticMeta.heroTitle === 'string' ? next.diagnosticMeta.heroTitle : 'Diagnostic',
+      heroSubtitle:
+        typeof next.diagnosticMeta.heroSubtitle === 'string'
+          ? next.diagnosticMeta.heroSubtitle
+          : 'Analyse de la situation actuelle pour orienter le développement',
+    };
+  }
 
   return next;
 };
@@ -887,6 +896,9 @@ export const validatePageDataDetailed = (value: unknown): { valid: boolean; erro
   }
   if (value.actionPages !== undefined && !isRecord(value.actionPages)) {
     errors.push('actionPages : objet attendu.');
+  }
+  if (value.diagnosticMeta !== undefined && !isRecord(value.diagnosticMeta)) {
+    errors.push('diagnosticMeta : objet attendu.');
   }
 
   return {

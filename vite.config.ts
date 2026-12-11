@@ -9,9 +9,11 @@ const computeLocalPublishedMeta = (rootDir: string) => {
   const pageDataPath = path.resolve(rootDir, "src/content/pageData.json");
   const siteContentPath = path.resolve(rootDir, "src/content/siteContent.json");
   const pagesPath = path.resolve(rootDir, "src/content/pages.json");
+  const pageTextPath = path.resolve(rootDir, "src/content/pageText.json");
   const rawPageData = fs.existsSync(pageDataPath) ? fs.readFileSync(pageDataPath, "utf8") : "";
   const rawSiteContent = fs.existsSync(siteContentPath) ? fs.readFileSync(siteContentPath, "utf8") : "";
   const rawPages = fs.existsSync(pagesPath) ? fs.readFileSync(pagesPath, "utf8") : "";
+  const rawPageText = fs.existsSync(pageTextPath) ? fs.readFileSync(pageTextPath, "utf8") : "";
   const version = crypto
     .createHash("sha256")
     .update(rawPageData)
@@ -19,10 +21,12 @@ const computeLocalPublishedMeta = (rootDir: string) => {
     .update(rawSiteContent)
     .update("\n--\n")
     .update(rawPages)
+    .update("\n--\n")
+    .update(rawPageText)
     .digest("hex")
     .slice(0, 16);
 
-  const mtimes = [pageDataPath, siteContentPath, pagesPath].map((p) => {
+  const mtimes = [pageDataPath, siteContentPath, pagesPath, pageTextPath].map((p) => {
     try {
       return fs.existsSync(p) ? fs.statSync(p).mtimeMs : 0;
     } catch {
@@ -30,7 +34,7 @@ const computeLocalPublishedMeta = (rootDir: string) => {
     }
   });
   const publishedAt = Math.max(0, ...mtimes) || Date.now();
-  return { rawPageData, rawSiteContent, rawPages, version, publishedAt };
+  return { rawPageData, rawSiteContent, rawPages, rawPageText, version, publishedAt };
 };
 
 const createApiMiddleware = (rootDir: string): Connect.NextHandleFunction => (req, res, next) => {
@@ -45,14 +49,15 @@ const createApiMiddleware = (rootDir: string): Connect.NextHandleFunction => (re
     res.setHeader("Pragma", "no-cache");
     res.setHeader("Expires", "0");
     try {
-      const { rawPageData, rawSiteContent, rawPages, version, publishedAt } = computeLocalPublishedMeta(rootDir);
+      const { rawPageData, rawSiteContent, rawPages, rawPageText, version, publishedAt } = computeLocalPublishedMeta(rootDir);
       const pageData = rawPageData ? JSON.parse(rawPageData) : null;
       const siteContent = rawSiteContent ? JSON.parse(rawSiteContent) : null;
       const pagesObj = rawPages ? JSON.parse(rawPages) : null;
       const pages = Array.isArray(pagesObj?.pages) ? pagesObj.pages : null;
-      res.end(JSON.stringify({ pageData, siteContent, pages, version, publishedAt, source: "local" }));
+      const pageText = rawPageText ? JSON.parse(rawPageText) : null;
+      res.end(JSON.stringify({ pageData, siteContent, pages, pageText, version, publishedAt, source: "local" }));
     } catch {
-      res.end(JSON.stringify({ pageData: null, siteContent: null, pages: null, source: "fallback" }));
+      res.end(JSON.stringify({ pageData: null, siteContent: null, pages: null, pageText: null, source: "fallback" }));
     }
     return;
   }

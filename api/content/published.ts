@@ -30,7 +30,7 @@ async function resolveLatestCommit(
       const parsedDate = typeof dateStr === 'string' ? Date.parse(dateStr) : NaN;
       return {
         commitSha,
-        publishedAt: Number.isFinite(parsedDate) ? parsedDate : Date.now(),
+        publishedAt: Number.isFinite(parsedDate) ? parsedDate + 999 : Date.now(),
       };
     } catch {
       return { commitSha, publishedAt: Date.now() };
@@ -103,15 +103,16 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
 
   try {
     if (!token) {
-      return res.status(200).json({ pageData: null, siteContent: null, pages: null, source: 'bundled' });
+      return res.status(200).json({ pageData: null, siteContent: null, pages: null, pageText: null, source: 'bundled' });
     }
     const { commitSha, publishedAt } = await resolveLatestCommit(token, base);
     const ref = commitSha || base;
 
-    const [pageDataRes, siteContentRes, pagesRes] = await Promise.all([
+    const [pageDataRes, siteContentRes, pagesRes, pageTextRes] = await Promise.all([
       fetchJsonFromGithub(token, ref, 'src/content/pageData.json'),
       fetchJsonFromGithub(token, ref, 'src/content/siteContent.json'),
       fetchJsonFromGithub(token, ref, 'src/content/pages.json'),
+      fetchJsonFromGithub(token, ref, 'src/content/pageText.json'),
     ]);
 
     const pageDataObj =
@@ -126,18 +127,23 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       pagesRes.data && typeof pagesRes.data === 'object' && !Array.isArray(pagesRes.data)
         ? (pagesRes.data as { pages?: unknown })
         : null;
+    const pageTextObj =
+      pageTextRes.data && typeof pageTextRes.data === 'object' && !Array.isArray(pageTextRes.data)
+        ? (pageTextRes.data as Record<string, unknown>)
+        : null;
 
     return res.status(200).json({
       pageData: pageDataObj,
       siteContent: siteContentObj,
       pages: Array.isArray(pagesObj?.pages) ? pagesObj.pages : null,
+      pageText: pageTextObj,
       version: commitSha || pageDataRes.sha || null,
       publishedAt: publishedAt || Date.now(),
-      source: pageDataObj || siteContentObj || pagesObj ? 'github' : 'bundled',
+      source: pageDataObj || siteContentObj || pagesObj || pageTextObj ? 'github' : 'bundled',
       sha: pageDataRes.sha,
     });
   } catch (err) {
     console.warn('[published content] fallback to bundled content:', err);
-    return res.status(200).json({ pageData: null, siteContent: null, pages: null, source: 'bundled' });
+    return res.status(200).json({ pageData: null, siteContent: null, pages: null, pageText: null, source: 'bundled' });
   }
 }

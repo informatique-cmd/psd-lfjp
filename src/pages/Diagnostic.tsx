@@ -8,6 +8,17 @@ import DiagnosticElcsContent from '../components/diagnostic/DiagnosticElcsConten
 import DiagnosticPsdContent from '../components/diagnostic/DiagnosticPsdContent';
 import DiagnosticRestaurantContent from '../components/diagnostic/DiagnosticRestaurantContent';
 import { ElcsDataProvider } from '../components/diagnostic/ElcsDataContext';
+import pageDataFile from '@/content/pageData.json';
+import { usePublishedPageData } from '@/lib/publishedDataSync';
+import { useContentDraft } from '@/lib/contentDraft';
+
+const fallbackDiagnosticPageData = {
+  ...pageDataFile,
+  diagnosticMeta: (pageDataFile as { diagnosticMeta?: { heroTitle?: string; heroSubtitle?: string } }).diagnosticMeta || {
+    heroTitle: 'Diagnostic',
+    heroSubtitle: 'Analyse de la situation actuelle pour orienter le développement',
+  },
+};
 
 const clearSectionDraftKey = (sectionKey: 'psdSurveyData' | 'restaurant' | 'elcsData', recoverEvent: string) => {
   if (typeof window !== 'undefined') {
@@ -31,6 +42,11 @@ const clearSectionDraftKey = (sectionKey: 'psdSurveyData' | 'restaurant' | 'elcs
 const Diagnostic = () => {
   const queryTab = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('tab') : null;
   const initialTab = queryTab === 'restaurant' || queryTab === 'elcs' ? queryTab : 'psd';
+  const publishedData = usePublishedPageData(fallbackDiagnosticPageData);
+  const pageData = useContentDraft('lfjp-admin-page-data-draft', publishedData);
+  const diagnosticMeta =
+    (pageData?.diagnosticMeta as { heroTitle?: string; heroSubtitle?: string } | undefined) ||
+    fallbackDiagnosticPageData.diagnosticMeta;
 
   return (
     <div className="min-h-screen flex flex-col font-raleway">
@@ -39,10 +55,10 @@ const Diagnostic = () => {
       <div className="bg-gradient-to-r from-french-blue to-blue-700 text-white py-12 md:py-16">
         <div className="container mx-auto px-6">
           <h1 className="text-3xl md:text-4xl lg:text-5xl font-playfair font-bold mb-3 opacity-0 animate-fade-in">
-            Diagnostic
+            {diagnosticMeta?.heroTitle || 'Diagnostic'}
           </h1>
           <p className="text-lg md:text-xl font-raleway font-light max-w-3xl opacity-0 animate-fade-in-delay-1">
-            Analyse de la situation actuelle pour orienter le développement
+            {diagnosticMeta?.heroSubtitle || 'Analyse de la situation actuelle pour orienter le développement'}
           </p>
         </div>
       </div>

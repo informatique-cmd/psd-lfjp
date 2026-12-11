@@ -4,8 +4,36 @@ import { isPrivilegedUser, shouldShowEditorControls } from '@/lib/authAccess';
 
 export const DRAFT_DIRTY_STORAGE_KEY = 'lfjp_draft_dirty';
 export const DRAFT_UPDATED_AT_STORAGE_KEY = 'lfjp_draft_updated_at';
+export const DIRTY_SECTIONS_STORAGE_KEY = 'lfjp_dirty_sections_v1';
 export const SERVER_PUBLISHED_VERSION_KEY = 'lfjp_server_published_version';
 export const SERVER_PUBLISHED_AT_KEY = 'lfjp_server_published_at';
+
+export const markDirtySection = (section: string) => {
+  if (typeof window === 'undefined' || !section) return;
+  try {
+    const raw = window.localStorage.getItem(DIRTY_SECTIONS_STORAGE_KEY);
+    const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+    const list = Array.isArray(parsed) ? parsed.filter((s): s is string => typeof s === 'string') : [];
+    if (!list.includes(section)) {
+      list.push(section);
+      window.localStorage.setItem(DIRTY_SECTIONS_STORAGE_KEY, JSON.stringify(list));
+    }
+  } catch {
+    // ignore storage errors
+  }
+};
+
+export const getDirtySections = (): string[] => {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(DIRTY_SECTIONS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    return Array.isArray(parsed) ? parsed.filter((s): s is string => typeof s === 'string') : [];
+  } catch {
+    return [];
+  }
+};
 
 export const markLocalDraftDirty = () => {
   if (typeof window === 'undefined') return;
@@ -29,6 +57,7 @@ export const markServerPublishedSynced = (version?: string, publishedAt?: number
     );
     window.localStorage.setItem(DRAFT_DIRTY_STORAGE_KEY, '0');
     window.localStorage.setItem(DRAFT_UPDATED_AT_STORAGE_KEY, String(Date.now()));
+    window.localStorage.removeItem(DIRTY_SECTIONS_STORAGE_KEY);
   } catch {
     // ignore storage errors
   }
@@ -52,6 +81,7 @@ export const clearAllDraftStorage = () => {
     window.localStorage.removeItem('lfjp_preview_active');
     window.localStorage.removeItem(DRAFT_DIRTY_STORAGE_KEY);
     window.localStorage.removeItem(DRAFT_UPDATED_AT_STORAGE_KEY);
+    window.localStorage.removeItem(DIRTY_SECTIONS_STORAGE_KEY);
     window.sessionStorage.removeItem('lfjp-preview-mode');
     window.sessionStorage.removeItem('lfjp_preview_active');
     window.dispatchEvent(new Event('storage'));

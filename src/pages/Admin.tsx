@@ -34,20 +34,28 @@ import { parseLocaleNumber, sanitizeDiagnosticData, sanitizeElcsDataset, sanitiz
 import { recalculateStudentDistribution } from '@/components/diagnostic/restaurant/restaurantCorrelations';
 import { defaultMethodeData, type MethodeData } from '@/data/methodeData';
 import type { ActionPagesMap } from '@/data/actionPageData';
+import { AdminMethodeEditor } from '@/components/AdminMethodeEditor';
 import {
   fetchLatestPublishedPageData,
-  fetchLatestPublishedPages,
-  fetchLatestPublishedSiteContent,
+  fetchPublishedBundle,
   invalidatePublishedPageDataCache,
   setPublishedPageDataCache,
   setPublishedPagesCache,
+  setPublishedPageTextCache,
   setPublishedSiteContentCache,
 } from '@/lib/publishedDataSync';
 import { buildDefaultRubriquePage, normalizeNavPath, resolveNavRubriques } from '@/data/navRubriques';
 import { normalizeMediaUrl } from '@/lib/media';
 import publishedPageText from '@/content/pageText.json';
 import { pageTextDraftStorageKey } from '@/lib/pageOverrides';
-import { clearAllDraftStorage, DRAFT_DIRTY_STORAGE_KEY, markLocalDraftDirty, markServerPublishedSynced } from '@/lib/contentDraft';
+import {
+  clearAllDraftStorage,
+  DRAFT_DIRTY_STORAGE_KEY,
+  getDirtySections,
+  markDirtySection,
+  markLocalDraftDirty,
+  markServerPublishedSynced,
+} from '@/lib/contentDraft';
 import { APP_BUILD_VERSION } from '@/config/buildVersion';
 import { SITE_PILLARS, type HierarchyPillar, type HierarchySubpage, type HierarchyAxis } from '@/data/siteHierarchy';
 import {
@@ -74,7 +82,16 @@ import {
   type PendingDeploymentRequest,
 } from '@/data/deploymentWorkflow';
 
-type Content = typeof siteContent;
+type VisionMissionsValeursFields = typeof siteContent.visionMissionsValeurs & {
+  heroTitle?: string;
+  heroSubtitle?: string;
+  visionSectionTitle?: string;
+  missionsSectionTitle?: string;
+  valeursSectionTitle?: string;
+};
+type Content = Omit<typeof siteContent, 'visionMissionsValeurs'> & {
+  visionMissionsValeurs: VisionMissionsValeursFields;
+};
 
 export const adminNavigationGroups = [
   {
@@ -145,6 +162,10 @@ const defaultPageData = {
   transportData: (pageDataFile as { transportData?: TransportData }).transportData || defaultTransportData,
   methodeData: (pageDataFile as { methodeData?: MethodeData }).methodeData || defaultMethodeData,
   actionPages: (pageDataFile as { actionPages?: ActionPagesMap }).actionPages || {},
+  diagnosticMeta: (pageDataFile as { diagnosticMeta?: { heroTitle?: string; heroSubtitle?: string } }).diagnosticMeta || {
+    heroTitle: 'Diagnostic',
+    heroSubtitle: 'Analyse de la situation actuelle pour orienter le développement',
+  },
 };
 const restaurantEditorGroups: { title: string; datasets: { key: keyof typeof restaurantPageData; label: string; fields: { key: string; label: string; type?: 'number' | 'text' }[] }[] }[] = [
   { title: 'Répartition et réponses', datasets: [
@@ -242,6 +263,243 @@ const loadPagesDraft = (): ManagedPage[] => {
   }
 };
 
+const deepEqualJson = (a: unknown, b: unknown): boolean => {
+  try {
+    return JSON.stringify(a) === JSON.stringify(b);
+  } catch {
+    return false;
+  }
+};
+
+const mergeRecordByKeys = (
+  liveObj: Record<string, unknown>,
+  baselineObj: Record<string, unknown>,
+  localObj: Record<string, unknown>,
+  forceDirty = false
+): Record<string, unknown> => {
+  const result: Record<string, unknown> = { ...liveObj };
+  const keys = new Set([...Object.keys(liveObj), ...Object.keys(baselineObj), ...Object.keys(localObj)]);
+  keys.forEach((key) => {
+    const hasLocal = key in localObj && localObj[key] !== undefined;
+    const hasLive = key in liveObj && liveObj[key] !== undefined;
+    const hasBaseline = key in baselineObj && baselineObj[key] !== undefined;
+    const changedLocally = !deepEqualJson(localObj[key], baselineObj[key]);
+    if (!hasLocal) {
+      if (hasBaseline) {
+        delete result[key];
+      }
+      return;
+    }
+    if (changedLocally || !hasLive || (forceDirty && !hasBaseline)) {
+      result[key] = localObj[key];
+    } else {
+      result[key] = liveObj[key];
+    }
+  });
+  return result;
+};
+
+const mergePageDataThreeWay = (
+  liveData: Record<string, unknown> | null | undefined,
+  baselineData: Record<string, unknown> | null | undefined,
+  localData: Record<string, unknown>,
+  dirtySections: Set<string>,
+  sanitizedRubriques: AdminRubrique[],
+  hasCustomFiles: boolean
+): Record<string, unknown> => {
+  const live = isRecord(liveData) ? liveData : {};
+  const baseline = isRecord(baselineData) ? baselineData : {};
+  const result: Record<string, unknown> = { ...live };
+
+  const mergeAxisDict = (dictKey: 'psdAxesData' | 'psdTimelines') => {
+    const liveDict = isRecord(live[dictKey]) ? (live[dictKey] as Record<string, unknown>) : {};
+    const baseDict = isRecord(baseline[dictKey]) ? (baseline[dictKey] as Record<string, unknown>) : {};
+    const localDict = isRecord(localData[dictKey]) ? (localData[dictKey] as Record<string, unknown>) : {};
+    result[dictKey] = mergeRecordByKeys(
+      liveDict,
+      baseDict,
+      localDict,
+      !hasCustomFiles && dirtySections.has(`pageData:${dictKey}`)
+    );
+  };
+
+  mergeAxisDict('psdAxesData');
+  mergeAxisDict('psdTimelines');
+
+  const mergeNestedFields = (sectionKey: 'planStrategique' | 'diagnosticMeta' | 'planificationBacBlanc') => {
+    const liveSec = isRecord(live[sectionKey]) ? (live[sectionKey] as Record<string, unknown>) : {};
+    const baseSec = isRecord(baseline[sectionKey]) ? (baseline[sectionKey] as Record<string, unknown>) : {};
+    const localSec = isRecord(localData[sectionKey]) ? (localData[sectionKey] as Record<string, unknown>) : {};
+    if (Object.keys(localSec).length > 0 || Object.keys(liveSec).length > 0) {
+      result[sectionKey] = mergeRecordByKeys(
+        liveSec,
+        baseSec,
+        localSec,
+        !hasCustomFiles && dirtySections.has(`pageData:${sectionKey}`)
+      );
+    }
+  };
+
+  mergeNestedFields('planStrategique');
+  mergeNestedFields('diagnosticMeta');
+  mergeNestedFields('planificationBacBlanc');
+
+  // actionPages: merge per action slug so edits on one fiche don't clobber other fiches edited elsewhere
+  const liveActions = isRecord(live.actionPages) ? (live.actionPages as Record<string, unknown>) : {};
+  const baseActions = isRecord(baseline.actionPages) ? (baseline.actionPages as Record<string, unknown>) : {};
+  const localActions = isRecord(localData.actionPages) ? (localData.actionPages as Record<string, unknown>) : {};
+  result.actionPages = mergeRecordByKeys(
+    liveActions,
+    baseActions,
+    localActions,
+    !hasCustomFiles && dirtySections.has('pageData:actionPages')
+  );
+
+  // rubriques: keep live rubriques unless modified locally
+  const rubriquesChangedLocally =
+    (!hasCustomFiles && dirtySections.has('pageData:rubriques')) ||
+    !deepEqualJson(sanitizedRubriques, baseline.rubriques);
+  if (rubriquesChangedLocally || !Array.isArray(live.rubriques)) {
+    result.rubriques = sanitizedRubriques;
+  } else {
+    result.rubriques = live.rubriques;
+  }
+
+  const nestedHandled = new Set([
+    'psdAxesData',
+    'psdTimelines',
+    'planStrategique',
+    'diagnosticMeta',
+    'planificationBacBlanc',
+    'actionPages',
+    'rubriques',
+    'source',
+  ]);
+
+  const allTopKeys = new Set([
+    ...Object.keys(live),
+    ...Object.keys(baseline),
+    ...Object.keys(localData),
+  ]);
+  allTopKeys.forEach((key) => {
+    if (nestedHandled.has(key)) return;
+    const localVal = localData[key];
+    const liveVal = live[key];
+    const baseVal = baseline[key];
+    const dirty = !hasCustomFiles && dirtySections.has(`pageData:${key}`);
+    const changed = !deepEqualJson(localVal, baseVal);
+    if (localVal !== undefined && (changed || liveVal === undefined || (dirty && baseVal === undefined))) {
+      result[key] = localVal;
+    } else if (liveVal !== undefined) {
+      result[key] = liveVal;
+    }
+  });
+
+  return result;
+};
+
+const mergeSiteContentThreeWay = (
+  liveSite: Record<string, unknown> | null | undefined,
+  baselineSite: Record<string, unknown> | null | undefined,
+  localSite: Record<string, unknown>,
+  dirtySections: Set<string>,
+  hasCustomFiles: boolean
+): Record<string, unknown> => {
+  const live = isRecord(liveSite) ? liveSite : {};
+  const baseline = isRecord(baselineSite) ? baselineSite : {};
+  const result: Record<string, unknown> = { ...live };
+  const keys = new Set([...Object.keys(live), ...Object.keys(baseline), ...Object.keys(localSite)]);
+  keys.forEach((topKey) => {
+    const liveVal = live[topKey];
+    const baseVal = baseline[topKey];
+    const localVal = localSite[topKey];
+    const forceDirty = !hasCustomFiles && dirtySections.has(`siteContent:${topKey}`);
+    if (isRecord(localVal) && isRecord(liveVal)) {
+      result[topKey] = mergeRecordByKeys(
+        liveVal,
+        isRecord(baseVal) ? baseVal : {},
+        localVal,
+        forceDirty
+      );
+    } else if (localVal !== undefined && (!deepEqualJson(localVal, baseVal) || liveVal === undefined || (forceDirty && baseVal === undefined))) {
+      result[topKey] = localVal;
+    } else if (liveVal !== undefined) {
+      result[topKey] = liveVal;
+    }
+  });
+  return result;
+};
+
+const mergePagesThreeWay = (
+  livePages: ManagedPage[] | null | undefined,
+  baselinePages: ManagedPage[] | null | undefined,
+  localPages: ManagedPage[],
+  dirtySections: Set<string>,
+  hasCustomFiles: boolean
+): ManagedPage[] => {
+  if (!Array.isArray(livePages) || livePages.length === 0) return localPages;
+  const baseline = Array.isArray(baselinePages) ? baselinePages : [];
+  const liveMap = new Map(livePages.map((p) => [normalizePageSlug(p.slug), p]));
+  const baseMap = new Map(baseline.map((p) => [normalizePageSlug(p.slug), p]));
+  const localMap = new Map(localPages.map((p) => [normalizePageSlug(p.slug), p]));
+  const orderedSlugs: string[] = [];
+  const seen = new Set<string>();
+  const pushSlug = (s: string) => {
+    if (!seen.has(s)) {
+      seen.add(s);
+      orderedSlugs.push(s);
+    }
+  };
+  livePages.forEach((p) => pushSlug(normalizePageSlug(p.slug)));
+  localPages.forEach((p) => pushSlug(normalizePageSlug(p.slug)));
+
+  const merged: ManagedPage[] = [];
+  const forceDirty = !hasCustomFiles && dirtySections.has('pages');
+  orderedSlugs.forEach((slug) => {
+    const localPage = localMap.get(slug);
+    const livePage = liveMap.get(slug);
+    const basePage = baseMap.get(slug);
+    if (localPage) {
+      if (!livePage || !deepEqualJson(localPage, basePage) || (forceDirty && !basePage)) {
+        merged.push(localPage);
+      } else {
+        merged.push(livePage);
+      }
+    } else if (livePage && !basePage) {
+      merged.push(livePage);
+    }
+  });
+  return merged;
+};
+
+const mergePageTextThreeWay = (
+  liveText: Record<string, unknown> | null | undefined,
+  baselineText: Record<string, unknown> | null | undefined,
+  localText: Record<string, unknown>,
+  dirtySections: Set<string>,
+  hasCustomFiles: boolean
+): Record<string, unknown> => {
+  const live = isRecord(liveText) ? liveText : {};
+  const baseline = isRecord(baselineText) ? baselineText : {};
+  const routes = new Set([...Object.keys(live), ...Object.keys(baseline), ...Object.keys(localText)]);
+  const result: Record<string, unknown> = {};
+  routes.forEach((route) => {
+    const liveRoute = isRecord(live[route]) ? (live[route] as Record<string, unknown>) : {};
+    const baseRoute = isRecord(baseline[route]) ? (baseline[route] as Record<string, unknown>) : {};
+    const localRoute = isRecord(localText[route]) ? (localText[route] as Record<string, unknown>) : {};
+    const mergedRoute = mergeRecordByKeys(
+      liveRoute,
+      baseRoute,
+      localRoute,
+      !hasCustomFiles && dirtySections.has(`pageText:${route}`)
+    );
+    if (Object.keys(mergedRoute).length > 0) {
+      result[route] = mergedRoute;
+    }
+  });
+  return result;
+};
+
 const MediaPreview = ({ src, type = 'image' }: { src: string; type?: 'image' | 'video' }) => {
   const [failed, setFailed] = useState(false);
   const normalized = normalizeMediaUrl(src, type);
@@ -289,8 +547,8 @@ const TextStyleToolbar = ({ style = {}, onChange }: { style?: TextStyle; onChang
 };
 
 const Admin = () => {
-  const [content, setContent] = useState<Content>(loadContentDraft);
-  const [pages, setPages] = useState<ManagedPage[]>(loadPagesDraft);
+  const [content, setContentRaw] = useState<Content>(loadContentDraft);
+  const [pages, setPagesRaw] = useState<ManagedPage[]>(loadPagesDraft);
   const [pageDataJson, setPageDataJson] = useState(() => JSON.stringify(loadPageDataDraft(), null, 2));
   const [pageTextJson, setPageTextJson] = useState(() => {
     try {
@@ -306,6 +564,71 @@ const Admin = () => {
       return JSON.stringify(publishedPageText, null, 2);
     }
   });
+  const contentRef = useRef<Content>(content);
+  contentRef.current = content;
+  const pagesRef = useRef<ManagedPage[]>(pages);
+  pagesRef.current = pages;
+  const pageDataJsonRef = useRef<string>(pageDataJson);
+  pageDataJsonRef.current = pageDataJson;
+  const pageTextJsonRef = useRef<string>(pageTextJson);
+  pageTextJsonRef.current = pageTextJson;
+  const serverBaselineRef = useRef<{
+    pageData: Record<string, unknown>;
+    siteContent: Record<string, unknown>;
+    pages: ManagedPage[];
+    pageText: Record<string, unknown>;
+  }>({
+    pageData: sanitizePageData({ ...defaultPageData, ...pageDataFile }),
+    siteContent: siteContent as unknown as Record<string, unknown>,
+    pages: pagesFile.pages as ManagedPage[],
+    pageText: publishedPageText as unknown as Record<string, unknown>,
+  });
+
+  const setContent: React.Dispatch<React.SetStateAction<Content>> = (updater) => {
+    setContentRaw((prev) => {
+      const next = typeof updater === 'function' ? (updater as (p: Content) => Content)(prev) : updater;
+      contentRef.current = next;
+      try {
+        if (typeof window !== 'undefined') {
+          const serialized = JSON.stringify(next, null, 2);
+          window.localStorage.setItem(draftStorageKey, serialized);
+          markLocalDraftDirty();
+          (['site', 'visionMissionsValeurs', 'home'] as const).forEach((topKey) => {
+            if (
+              JSON.stringify((prev as Record<string, unknown>)[topKey]) !==
+              JSON.stringify((next as Record<string, unknown>)[topKey])
+            ) {
+              markDirtySection(`siteContent:${topKey}`);
+            }
+          });
+          window.dispatchEvent(new CustomEvent('lfjp_site_content_changed', { detail: next }));
+          window.dispatchEvent(new Event('storage'));
+        }
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const setPages: React.Dispatch<React.SetStateAction<ManagedPage[]>> = (updater) => {
+    setPagesRaw((prev) => {
+      const next = typeof updater === 'function' ? (updater as (p: ManagedPage[]) => ManagedPage[])(prev) : updater;
+      pagesRef.current = next;
+      try {
+        if (typeof window !== 'undefined') {
+          window.localStorage.setItem(pagesDraftStorageKey, JSON.stringify({ pages: next }, null, 2));
+          markLocalDraftDirty();
+          markDirtySection('pages');
+          window.dispatchEvent(new CustomEvent('lfjp_pages_changed', { detail: next }));
+          window.dispatchEvent(new Event('storage'));
+        }
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
   const [visualRoute, setVisualRoute] = useState('/');
   const [activeSection, setActiveSection] = useState('dashboard');
   const [isSidebarCollapsed, setIsSidebarCollapsed] = useState(false);
@@ -565,74 +888,117 @@ const Admin = () => {
     }
   }, []);
 
-  // Hydrate Admin state from live /api/content/published when no local draft exists or server version supersedes it
+  // Hydrate Admin state from live /api/content/published when clean or record serverBaselineRef for 3-way publish merges
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let active = true;
-    const hasPageDataDraft = Boolean(window.localStorage.getItem(pageDataDraftStorageKey));
-    const hasSiteDraft = Boolean(window.localStorage.getItem(draftStorageKey));
-    const hasPagesDraft = Boolean(window.localStorage.getItem(pagesDraftStorageKey));
 
-    if (!hasPageDataDraft) {
-      fetchLatestPublishedPageData().then((pub) => {
-        if (!active || !pub) return;
-        if (window.localStorage.getItem(pageDataDraftStorageKey)) return;
-        const merged = sanitizePageData({ ...defaultPageData, ...pub });
-        setPageDataJson(JSON.stringify(merged, null, 2));
-      });
-    }
-    if (!hasSiteDraft) {
-      fetchLatestPublishedSiteContent().then((pubSite) => {
-        if (!active || !pubSite) return;
-        if (window.localStorage.getItem(draftStorageKey)) return;
-        if (isRecord(pubSite.home) && isRecord(pubSite.visionMissionsValeurs)) {
-          setContent(pubSite as Content);
+    void fetchLatestPublishedPageData();
+    fetchPublishedBundle(true).then((bundle) => {
+      if (!active) return;
+      const isDirty = window.localStorage.getItem(DRAFT_DIRTY_STORAGE_KEY) === '1';
+
+      if (bundle.pageData) {
+        const mergedBaseline = sanitizePageData({ ...defaultPageData, ...bundle.pageData });
+        serverBaselineRef.current.pageData = mergedBaseline;
+        if (!isDirty) {
+          const serialized = JSON.stringify(mergedBaseline, null, 2);
+          pageDataJsonRef.current = serialized;
+          setPageDataJson(serialized);
+          window.localStorage.setItem(pageDataDraftStorageKey, serialized);
         }
-      });
-    }
-    if (!hasPagesDraft) {
-      fetchLatestPublishedPages().then((pubPages) => {
-        if (!active || !Array.isArray(pubPages)) return;
-        if (window.localStorage.getItem(pagesDraftStorageKey)) return;
-        setPages(pubPages.filter(isValidManagedPage));
-      });
-    }
+      }
+
+      if (bundle.siteContent && isRecord(bundle.siteContent.home) && isRecord(bundle.siteContent.visionMissionsValeurs)) {
+        serverBaselineRef.current.siteContent = bundle.siteContent;
+        if (!isDirty) {
+          contentRef.current = bundle.siteContent as Content;
+          setContentRaw(bundle.siteContent as Content);
+          window.localStorage.setItem(draftStorageKey, JSON.stringify(bundle.siteContent, null, 2));
+        }
+      }
+
+      if (Array.isArray(bundle.pages)) {
+        const validPages = bundle.pages.filter(isValidManagedPage);
+        serverBaselineRef.current.pages = validPages;
+        if (!isDirty) {
+          pagesRef.current = validPages;
+          setPagesRaw(validPages);
+          window.localStorage.setItem(pagesDraftStorageKey, JSON.stringify({ pages: validPages }, null, 2));
+        }
+      }
+
+      if (bundle.pageText && isValidPageTextOverrides(bundle.pageText)) {
+        serverBaselineRef.current.pageText = bundle.pageText as Record<string, unknown>;
+        if (!isDirty) {
+          const serializedText = JSON.stringify(bundle.pageText, null, 2);
+          pageTextJsonRef.current = serializedText;
+          setPageTextJson(serializedText);
+          window.localStorage.setItem(pageTextDraftStorageKey, serializedText);
+        }
+      }
+    });
 
     const onPublishedPageData = (event: Event) => {
       if (!active) return;
-      if (window.localStorage.getItem(DRAFT_DIRTY_STORAGE_KEY) === '1') return;
       const detail = (event as CustomEvent<Record<string, unknown>>).detail;
       if (detail && typeof detail === 'object') {
         const merged = sanitizePageData({ ...defaultPageData, ...detail });
-        setPageDataJson(JSON.stringify(merged, null, 2));
+        serverBaselineRef.current.pageData = merged;
+        if (window.localStorage.getItem(DRAFT_DIRTY_STORAGE_KEY) === '1') return;
+        const serialized = JSON.stringify(merged, null, 2);
+        pageDataJsonRef.current = serialized;
+        setPageDataJson(serialized);
+        window.localStorage.setItem(pageDataDraftStorageKey, serialized);
       }
     };
     const onPublishedSiteContent = (event: Event) => {
       if (!active) return;
-      if (window.localStorage.getItem(DRAFT_DIRTY_STORAGE_KEY) === '1') return;
       const detail = (event as CustomEvent<Record<string, unknown>>).detail;
       if (detail && isRecord(detail.home) && isRecord(detail.visionMissionsValeurs)) {
-        setContent(detail as Content);
+        serverBaselineRef.current.siteContent = detail;
+        if (window.localStorage.getItem(DRAFT_DIRTY_STORAGE_KEY) === '1') return;
+        contentRef.current = detail as Content;
+        setContentRaw(detail as Content);
+        window.localStorage.setItem(draftStorageKey, JSON.stringify(detail, null, 2));
       }
     };
     const onPublishedPages = (event: Event) => {
       if (!active) return;
-      if (window.localStorage.getItem(DRAFT_DIRTY_STORAGE_KEY) === '1') return;
       const detail = (event as CustomEvent<ManagedPage[]>).detail;
       if (Array.isArray(detail)) {
-        setPages(detail.filter(isValidManagedPage));
+        const valid = detail.filter(isValidManagedPage);
+        serverBaselineRef.current.pages = valid;
+        if (window.localStorage.getItem(DRAFT_DIRTY_STORAGE_KEY) === '1') return;
+        pagesRef.current = valid;
+        setPagesRaw(valid);
+        window.localStorage.setItem(pagesDraftStorageKey, JSON.stringify({ pages: valid }, null, 2));
+      }
+    };
+    const onPublishedPageText = (event: Event) => {
+      if (!active) return;
+      const detail = (event as CustomEvent<Record<string, unknown>>).detail;
+      if (detail && isValidPageTextOverrides(detail)) {
+        serverBaselineRef.current.pageText = detail;
+        if (window.localStorage.getItem(DRAFT_DIRTY_STORAGE_KEY) === '1') return;
+        const serializedText = JSON.stringify(detail, null, 2);
+        pageTextJsonRef.current = serializedText;
+        setPageTextJson(serializedText);
+        window.localStorage.setItem(pageTextDraftStorageKey, serializedText);
       }
     };
 
     window.addEventListener('lfjp_published_data_loaded', onPublishedPageData);
     window.addEventListener('lfjp_published_site_content_loaded', onPublishedSiteContent);
     window.addEventListener('lfjp_published_pages_loaded', onPublishedPages);
+    window.addEventListener('lfjp_published_page_text_loaded', onPublishedPageText);
 
     return () => {
       active = false;
       window.removeEventListener('lfjp_published_data_loaded', onPublishedPageData);
       window.removeEventListener('lfjp_published_site_content_loaded', onPublishedSiteContent);
       window.removeEventListener('lfjp_published_pages_loaded', onPublishedPages);
+      window.removeEventListener('lfjp_published_page_text_loaded', onPublishedPageText);
     };
   }, []);
 
@@ -697,11 +1063,14 @@ const Admin = () => {
         deployResult?.version || deployResult?.commitSha,
         deployResult?.publishedAt
       );
-      if (pendingDeployment.draftFiles?.siteContent) {
+      const committedSiteStr = deployResult?.mergedFiles?.siteContent || pendingDeployment.draftFiles?.siteContent;
+      if (committedSiteStr) {
         try {
-          const parsedSiteContent = JSON.parse(pendingDeployment.draftFiles.siteContent) as Record<string, unknown>;
+          const parsedSiteContent = JSON.parse(committedSiteStr) as Record<string, unknown>;
+          serverBaselineRef.current.siteContent = parsedSiteContent;
           setPublishedSiteContentCache(parsedSiteContent);
-          setContent(parsedSiteContent as Content);
+          contentRef.current = parsedSiteContent as Content;
+          setContentRaw(parsedSiteContent as Content);
           if (typeof window !== 'undefined') {
             window.localStorage.setItem(draftStorageKey, JSON.stringify(parsedSiteContent, null, 2));
             window.dispatchEvent(new CustomEvent('lfjp_site_content_changed', { detail: parsedSiteContent }));
@@ -710,12 +1079,15 @@ const Admin = () => {
           // ignore invalid siteContent snapshot
         }
       }
-      if (pendingDeployment.draftFiles?.pages) {
+      const committedPagesStr = deployResult?.mergedFiles?.pages || pendingDeployment.draftFiles?.pages;
+      if (committedPagesStr) {
         try {
-          const parsedPagesSnapshot = JSON.parse(pendingDeployment.draftFiles.pages) as { pages?: ManagedPage[] };
+          const parsedPagesSnapshot = JSON.parse(committedPagesStr) as { pages?: ManagedPage[] };
           if (Array.isArray(parsedPagesSnapshot?.pages)) {
             const validPages = parsedPagesSnapshot.pages.filter(isValidManagedPage);
-            setPages(validPages);
+            serverBaselineRef.current.pages = validPages;
+            pagesRef.current = validPages;
+            setPagesRaw(validPages);
             setPublishedPagesCache(validPages);
             if (typeof window !== 'undefined') {
               window.localStorage.setItem(pagesDraftStorageKey, JSON.stringify({ pages: validPages }, null, 2));
@@ -726,17 +1098,20 @@ const Admin = () => {
           // ignore invalid pages snapshot
         }
       }
-      if (pendingDeployment.draftFiles?.pageData) {
+      const committedPageDataStr = deployResult?.mergedFiles?.pageData || pendingDeployment.draftFiles?.pageData;
+      if (committedPageDataStr) {
         try {
           const parsedApproved = sanitizePageData(
-            JSON.parse(pendingDeployment.draftFiles.pageData) as Record<string, unknown>
+            JSON.parse(committedPageDataStr) as Record<string, unknown>
           );
           const serializedApproved = JSON.stringify(parsedApproved, null, 2);
+          serverBaselineRef.current.pageData = parsedApproved;
+          pageDataJsonRef.current = serializedApproved;
           setPageDataJson(serializedApproved);
           setPublishedPageDataCache(parsedApproved);
           if (typeof window !== 'undefined') {
             window.localStorage.setItem(pageDataDraftStorageKey, serializedApproved);
-            window.dispatchEvent(new CustomEvent('lfjp_page_data_changed', { detail: parsedApproved }));
+            window.dispatchEvent(new CustomEvent('lfjp_page_data_changed', { detail: { ...parsedApproved, source: 'published_sync' } }));
             window.dispatchEvent(new Event('storage'));
           }
         } catch {
@@ -744,6 +1119,24 @@ const Admin = () => {
         }
       } else {
         invalidatePublishedPageDataCache();
+      }
+      const committedPageTextStr = deployResult?.mergedFiles?.pageText || pendingDeployment.draftFiles?.pageText;
+      if (committedPageTextStr) {
+        try {
+          const parsedApprovedText = JSON.parse(committedPageTextStr) as Record<string, unknown>;
+          if (isValidPageTextOverrides(parsedApprovedText)) {
+            const serializedApprovedText = JSON.stringify(parsedApprovedText, null, 2);
+            serverBaselineRef.current.pageText = parsedApprovedText;
+            pageTextJsonRef.current = serializedApprovedText;
+            setPageTextJson(serializedApprovedText);
+            setPublishedPageTextCache(parsedApprovedText);
+            if (typeof window !== 'undefined') {
+              window.localStorage.setItem(pageTextDraftStorageKey, serializedApprovedText);
+            }
+          }
+        } catch {
+          // ignore
+        }
       }
       if (previewFrame.current) {
         previewFrame.current.src = `${visualRoute || '/'}?draft=1&v=${Date.now()}&edit=${editorModeActive ? '1' : '0'}&embedded=1`;
@@ -836,15 +1229,16 @@ const Admin = () => {
         stepMessage: 'Envoi des modifications vers GitHub (branche principale main)...',
       }));
 
-      const finalPageDataStr = draftOutcome.pageDataStr;
-      const finalSiteContentStr = draftOutcome.siteContentStr;
-      const finalPagesStr = draftOutcome.pagesStr;
+      const initialPageDataStr = draftOutcome.pageDataStr;
+      const initialSiteContentStr = draftOutcome.siteContentStr;
+      const initialPagesStr = draftOutcome.pagesStr;
+      const initialPageTextStr = pageTextJsonRef.current || pageTextJson;
 
       const payloadFiles = {
-        siteContent: finalSiteContentStr,
-        pages: finalPagesStr,
-        pageData: finalPageDataStr,
-        pageText: pageTextJson,
+        siteContent: initialSiteContentStr,
+        pages: initialPagesStr,
+        pageData: initialPageDataStr,
+        pageText: initialPageTextStr,
       };
 
       const result = await createPullRequest(true, payloadFiles);
@@ -857,22 +1251,39 @@ const Admin = () => {
         commitUrl: result?.url || (result?.commits && result.commits[0]) || 'https://github.com/informatique-cmd/psd-lfjp',
       }));
 
-      await new Promise((resolve) => setTimeout(resolve, 600));
+      const finalPageDataStr = result?.mergedFiles?.pageData || initialPageDataStr;
+      const finalSiteContentStr = result?.mergedFiles?.siteContent || initialSiteContentStr;
+      const finalPagesStr = result?.mergedFiles?.pages || initialPagesStr;
+      const finalPageTextStr = result?.mergedFiles?.pageText || initialPageTextStr;
 
       if (typeof window !== 'undefined') {
         window.localStorage.setItem('lfjp_app_build_version', APP_BUILD_VERSION);
         window.localStorage.setItem(pageDataDraftStorageKey, finalPageDataStr);
         window.localStorage.setItem(draftStorageKey, finalSiteContentStr);
         window.localStorage.setItem(pagesDraftStorageKey, finalPagesStr);
-        window.localStorage.setItem(pageTextDraftStorageKey, pageTextJson);
+        window.localStorage.setItem(pageTextDraftStorageKey, finalPageTextStr);
         markServerPublishedSynced(result?.version || result?.commitSha, result?.publishedAt);
         window.dispatchEvent(new Event('storage'));
       }
+      pageDataJsonRef.current = finalPageDataStr;
       setPageDataJson(finalPageDataStr);
+      pageTextJsonRef.current = finalPageTextStr;
+      setPageTextJson(finalPageTextStr);
+      try {
+        const parsedTextFinal = JSON.parse(finalPageTextStr) as Record<string, unknown>;
+        if (isValidPageTextOverrides(parsedTextFinal)) {
+          serverBaselineRef.current.pageText = parsedTextFinal;
+          setPublishedPageTextCache(parsedTextFinal);
+        }
+      } catch {
+        // ignore
+      }
       try {
         const parsedSiteFinal = JSON.parse(finalSiteContentStr) as Record<string, unknown>;
+        serverBaselineRef.current.siteContent = parsedSiteFinal;
+        contentRef.current = parsedSiteFinal as Content;
         setPublishedSiteContentCache(parsedSiteFinal);
-        setContent(parsedSiteFinal as Content);
+        setContentRaw(parsedSiteFinal as Content);
         window.dispatchEvent(
           new CustomEvent('lfjp_site_content_changed', { detail: parsedSiteFinal })
         );
@@ -883,7 +1294,9 @@ const Admin = () => {
         const parsedPagesFinal = JSON.parse(finalPagesStr) as { pages?: ManagedPage[] };
         if (Array.isArray(parsedPagesFinal?.pages)) {
           const validPagesFinal = parsedPagesFinal.pages.filter(isValidManagedPage);
-          setPages(validPagesFinal);
+          serverBaselineRef.current.pages = validPagesFinal;
+          pagesRef.current = validPagesFinal;
+          setPagesRaw(validPagesFinal);
           setPublishedPagesCache(validPagesFinal);
           window.dispatchEvent(
             new CustomEvent('lfjp_pages_changed', { detail: validPagesFinal })
@@ -894,9 +1307,10 @@ const Admin = () => {
       }
       try {
         const parsedFinal = JSON.parse(finalPageDataStr) as Record<string, unknown>;
+        serverBaselineRef.current.pageData = parsedFinal;
         setPublishedPageDataCache(parsedFinal);
         window.dispatchEvent(
-          new CustomEvent('lfjp_page_data_changed', { detail: parsedFinal })
+          new CustomEvent('lfjp_page_data_changed', { detail: { ...parsedFinal, source: 'published_sync' } })
         );
       } catch {
         invalidatePublishedPageDataCache();
@@ -1189,11 +1603,14 @@ const Admin = () => {
         .map((r, i) => ({ ...r, order: i + 1 }));
       saveRubriquesDraft(updated);
       try {
-        const parsed = JSON.parse(pageDataJson);
+        const parsed = JSON.parse(pageDataJsonRef.current || pageDataJson);
         parsed.rubriques = updated;
         const serialized = JSON.stringify(parsed, null, 2);
+        pageDataJsonRef.current = serialized;
         setPageDataJson(serialized);
         window.localStorage.setItem(pageDataDraftStorageKey, serialized);
+        markLocalDraftDirty();
+        markDirtySection('pageData:rubriques');
       } catch {
         // ignore
       }
@@ -1593,7 +2010,10 @@ const Admin = () => {
             parsed.budgetData = nextBudgetData;
             const sanitized = sanitizePageData(parsed);
             const updated = JSON.stringify(sanitized, null, 2);
+            pageDataJsonRef.current = updated;
             window.localStorage.setItem(pageDataDraftStorageKey, updated);
+            markLocalDraftDirty();
+            markDirtySection('pageData:budgetData');
             return updated;
           } catch {
             return prev;
@@ -1608,7 +2028,10 @@ const Admin = () => {
             const parsed = JSON.parse(prev);
             parsed.transportData = nextTransportData;
             const updated = JSON.stringify(parsed, null, 2);
+            pageDataJsonRef.current = updated;
             window.localStorage.setItem(pageDataDraftStorageKey, updated);
+            markLocalDraftDirty();
+            markDirtySection('pageData:transportData');
             return updated;
           } catch {
             return prev;
@@ -1624,7 +2047,10 @@ const Admin = () => {
             parsed.restaurant = nextRestaurant;
             const sanitized = sanitizePageData(parsed);
             const updated = JSON.stringify(sanitized, null, 2);
+            pageDataJsonRef.current = updated;
             window.localStorage.setItem(pageDataDraftStorageKey, updated);
+            markLocalDraftDirty();
+            markDirtySection('pageData:restaurant');
             return updated;
           } catch {
             return prev;
@@ -1640,7 +2066,10 @@ const Admin = () => {
             parsed.elcsData = nextElcs;
             const sanitized = sanitizePageData(parsed);
             const updated = JSON.stringify(sanitized, null, 2);
+            pageDataJsonRef.current = updated;
             window.localStorage.setItem(pageDataDraftStorageKey, updated);
+            markLocalDraftDirty();
+            markDirtySection('pageData:elcsData');
             return updated;
           } catch {
             return prev;
@@ -1652,13 +2081,27 @@ const Admin = () => {
         setPageDataJson((prev) => {
           try {
             const parsed = JSON.parse(prev);
-            if (event.data.psdAxesData) parsed.psdAxesData = event.data.psdAxesData;
-            if (event.data.psdTimelines) parsed.psdTimelines = event.data.psdTimelines;
-            if (event.data.planStrategique) parsed.planStrategique = event.data.planStrategique;
-            if (event.data.actionPages) parsed.actionPages = event.data.actionPages;
+            if (event.data.psdAxesData) {
+              parsed.psdAxesData = event.data.psdAxesData;
+              markDirtySection('pageData:psdAxesData');
+            }
+            if (event.data.psdTimelines) {
+              parsed.psdTimelines = event.data.psdTimelines;
+              markDirtySection('pageData:psdTimelines');
+            }
+            if (event.data.planStrategique) {
+              parsed.planStrategique = event.data.planStrategique;
+              markDirtySection('pageData:planStrategique');
+            }
+            if (event.data.actionPages) {
+              parsed.actionPages = event.data.actionPages;
+              markDirtySection('pageData:actionPages');
+            }
             const sanitized = sanitizePageData(parsed);
             const updated = JSON.stringify(sanitized, null, 2);
+            pageDataJsonRef.current = updated;
             window.localStorage.setItem(pageDataDraftStorageKey, updated);
+            markLocalDraftDirty();
             return updated;
           } catch {
             return prev;
@@ -1673,7 +2116,10 @@ const Admin = () => {
             parsed.methodeData = event.data.methodeData;
             const sanitized = sanitizePageData(parsed);
             const updated = JSON.stringify(sanitized, null, 2);
+            pageDataJsonRef.current = updated;
             window.localStorage.setItem(pageDataDraftStorageKey, updated);
+            markLocalDraftDirty();
+            markDirtySection('pageData:methodeData');
             return updated;
           } catch {
             return prev;
@@ -1682,10 +2128,17 @@ const Admin = () => {
         return;
       }
       if (event.data?.type === 'lfjp_site_content_updated' && isRecord(event.data.siteContent)) {
-        setContent((prev) => {
+        setContentRaw((prev) => {
           const merged = { ...prev, ...event.data.siteContent } as Content;
+          contentRef.current = merged;
           try {
             window.localStorage.setItem(draftStorageKey, JSON.stringify(merged, null, 2));
+            markLocalDraftDirty();
+            (['site', 'visionMissionsValeurs', 'home'] as const).forEach((topKey) => {
+              if (topKey in event.data.siteContent) {
+                markDirtySection(`siteContent:${topKey}`);
+              }
+            });
           } catch {
             // ignore
           }
@@ -1695,9 +2148,12 @@ const Admin = () => {
       }
       if (event.data?.type === 'lfjp_pages_updated' && Array.isArray(event.data.pages)) {
         const nextPages = event.data.pages.filter(isValidManagedPage);
-        setPages(nextPages);
+        pagesRef.current = nextPages;
+        setPagesRaw(nextPages);
         try {
           window.localStorage.setItem(pagesDraftStorageKey, JSON.stringify({ pages: nextPages }, null, 2));
+          markLocalDraftDirty();
+          markDirtySection('pages');
         } catch {
           // ignore
         }
@@ -1710,7 +2166,10 @@ const Admin = () => {
             parsed.psdSurveyData = event.data.psdSurveyData;
             const sanitized = sanitizePageData(parsed);
             const updated = JSON.stringify(sanitized, null, 2);
+            pageDataJsonRef.current = updated;
             window.localStorage.setItem(pageDataDraftStorageKey, updated);
+            markLocalDraftDirty();
+            markDirtySection('pageData:psdSurveyData');
             return updated;
           } catch {
             return prev;
@@ -1726,7 +2185,12 @@ const Admin = () => {
             Object.assign(parsed, nextData);
             const sanitized = sanitizePageData(parsed);
             const updated = JSON.stringify(sanitized, null, 2);
+            pageDataJsonRef.current = updated;
             window.localStorage.setItem(pageDataDraftStorageKey, updated);
+            markLocalDraftDirty();
+            Object.keys(nextData as Record<string, unknown>).forEach((k) => {
+              markDirtySection(`pageData:${k}`);
+            });
             return updated;
           } catch {
             return prev;
@@ -1756,13 +2220,21 @@ const Admin = () => {
 
   useEffect(() => {
     const syncVisualDraft = (event: StorageEvent) => {
-      if (event.key === pageTextDraftStorageKey && event.newValue) setPageTextJson(event.newValue);
-      if (event.key === pageDataDraftStorageKey && event.newValue) setPageDataJson(event.newValue);
+      if (event.key === pageTextDraftStorageKey && event.newValue) {
+        pageTextJsonRef.current = event.newValue;
+        setPageTextJson(event.newValue);
+      }
+      if (event.key === pageDataDraftStorageKey && event.newValue) {
+        pageDataJsonRef.current = event.newValue;
+        setPageDataJson(event.newValue);
+      }
       if (event.key === pagesDraftStorageKey && event.newValue) {
         try {
           const parsed = JSON.parse(event.newValue);
           if (isRecord(parsed) && Array.isArray(parsed.pages)) {
-            setPages(parsed.pages.filter(isValidManagedPage));
+            const valid = parsed.pages.filter(isValidManagedPage);
+            pagesRef.current = valid;
+            setPagesRaw(valid);
           }
         } catch {
           // ignore
@@ -1772,7 +2244,8 @@ const Admin = () => {
         try {
           const parsed = JSON.parse(event.newValue);
           if (isRecord(parsed) && isRecord(parsed.home) && isRecord(parsed.visionMissionsValeurs)) {
-            setContent(parsed as Content);
+            contentRef.current = parsed as Content;
+            setContentRaw(parsed as Content);
           }
         } catch {
           // ignore
@@ -1782,15 +2255,22 @@ const Admin = () => {
     const handlePageDataUpdate = (event: Event) => {
       const custom = event as CustomEvent<Record<string, unknown>>;
       if (custom.detail && isRecord(custom.detail)) {
-        const { source: _ignoredSource, ...payloadFields } = custom.detail;
-        if (Object.keys(payloadFields).length === 0) return;
+        const { source, ...payloadFields } = custom.detail;
+        const keys = Object.keys(payloadFields);
+        if (keys.length === 0) return;
+        const isPublishedSync = source === 'published_sync' || source === 'draft_save';
         setPageDataJson((prev) => {
           try {
             const parsed = JSON.parse(prev);
             Object.assign(parsed, payloadFields);
             const sanitized = sanitizePageData(parsed);
             const updated = JSON.stringify(sanitized, null, 2);
+            pageDataJsonRef.current = updated;
             window.localStorage.setItem(pageDataDraftStorageKey, updated);
+            if (!isPublishedSync) {
+              markLocalDraftDirty();
+              keys.forEach((k) => markDirtySection(`pageData:${k}`));
+            }
             return updated;
           } catch {
             return prev;
@@ -1801,13 +2281,19 @@ const Admin = () => {
     const handleSiteContentUpdate = (event: Event) => {
       const custom = event as CustomEvent<Record<string, unknown>>;
       if (custom.detail && isRecord(custom.detail)) {
-        setContent((prev) => ({ ...prev, ...custom.detail } as Content));
+        setContentRaw((prev) => {
+          const next = { ...prev, ...custom.detail } as Content;
+          contentRef.current = next;
+          return next;
+        });
       }
     };
     const handlePagesUpdate = (event: Event) => {
       const custom = event as CustomEvent<ManagedPage[]>;
       if (Array.isArray(custom.detail)) {
-        setPages(custom.detail.filter(isValidManagedPage));
+        const valid = custom.detail.filter(isValidManagedPage);
+        pagesRef.current = valid;
+        setPagesRaw(valid);
       }
     };
     window.addEventListener('storage', syncVisualDraft);
@@ -1824,7 +2310,7 @@ const Admin = () => {
 
   useEffect(() => {
     const knownPaths = new Set(Object.keys(breadcrumbRoutes));
-    setPages((current) => {
+    setPagesRaw((current) => {
       const existingPaths = new Set(current.map((page) => normalizePageSlug(page.slug)));
       const recoveredPages = content.home.cards
         .map((card) => ({ ...card, path: normalizePageSlug(card.path) }))
@@ -1836,21 +2322,39 @@ const Admin = () => {
           showInNavigation: true,
           blocks: [{ type: 'paragraph', text: card.description }],
         }));
-      return recoveredPages.length ? [...current, ...recoveredPages] : current;
+      if (!recoveredPages.length) return current;
+      const next = [...current, ...recoveredPages];
+      pagesRef.current = next;
+      return next;
     });
   }, [content.home.cards]);
 
   const serializedContent = useMemo(() => JSON.stringify(content, null, 2), [content]);
   const serializedPages = useMemo(() => JSON.stringify({ pages }, null, 2), [pages]);
   const persistPageData = (next: Record<string, unknown>) => {
+    let prevObj: Record<string, unknown> = {};
+    try {
+      const parsedPrev = JSON.parse(pageDataJsonRef.current || '{}');
+      if (isRecord(parsedPrev)) prevObj = parsedPrev;
+    } catch {
+      prevObj = {};
+    }
     const sanitized = sanitizePageData(next);
     const serialized = JSON.stringify(sanitized, null, 2);
+    pageDataJsonRef.current = serialized;
     setPageDataJson(serialized);
     window.localStorage.setItem(pageDataDraftStorageKey, serialized);
+    markLocalDraftDirty();
+    const changedKeys = new Set([...Object.keys(prevObj), ...Object.keys(sanitized)]);
+    changedKeys.forEach((k) => {
+      if (!deepEqualJson(prevObj[k], (sanitized as Record<string, unknown>)[k])) {
+        markDirtySection(`pageData:${k}`);
+      }
+    });
     try {
       previewFrame.current?.contentWindow?.postMessage({ type: 'lfjp-page-data-update', data: sanitized }, window.location.origin);
       window.dispatchEvent(new Event('storage'));
-      window.dispatchEvent(new CustomEvent('lfjp_page_data_changed', { detail: sanitized }));
+      window.dispatchEvent(new CustomEvent('lfjp_page_data_changed', { detail: { ...sanitized, source: 'draft_save' } }));
     } catch {
       // ignore
     }
@@ -2246,7 +2750,16 @@ const Admin = () => {
     setIsSaving(true);
     setStatus('');
     try {
-      let currentPagesList: ManagedPage[] = [...pages];
+      const dirtySections = new Set(getDirtySections());
+      const hasCustomFiles = Boolean(customFiles);
+      const liveBundle = await fetchPublishedBundle(true).catch(() => ({
+        pageData: null,
+        siteContent: null,
+        pages: null,
+        pageText: null,
+      }));
+
+      let currentPagesList: ManagedPage[] = [...pagesRef.current];
       const pagesSourceStr =
         customFiles?.pages ||
         (typeof window !== 'undefined' ? window.localStorage.getItem(pagesDraftStorageKey) : null);
@@ -2261,30 +2774,57 @@ const Admin = () => {
         }
       }
 
-      const contentStr = customFiles?.siteContent || window.localStorage.getItem(draftStorageKey) || serializedContent || '{}';
-      let resolvedContent = content;
+      const contentStr =
+        customFiles?.siteContent ||
+        JSON.stringify(contentRef.current, null, 2) ||
+        window.localStorage.getItem(draftStorageKey) ||
+        serializedContent ||
+        '{}';
+      let resolvedContent = contentRef.current;
       try {
         const parsedContent = JSON.parse(contentStr) as Content;
         if (isRecord(parsedContent) && isRecord(parsedContent.home)) {
           resolvedContent = parsedContent;
         }
       } catch {
-        // fallback to content
+        // fallback to contentRef.current
       }
 
-      const managedPaths = new Set(currentPagesList.map((page) => normalizePageSlug(page.slug)));
+      const mergedSiteContentObj = mergeSiteContentThreeWay(
+        liveBundle.siteContent,
+        serverBaselineRef.current.siteContent,
+        resolvedContent as unknown as Record<string, unknown>,
+        dirtySections,
+        hasCustomFiles
+      );
+      const finalResolvedContent = (
+        isRecord(mergedSiteContentObj.home) && isRecord(mergedSiteContentObj.visionMissionsValeurs)
+          ? mergedSiteContentObj
+          : resolvedContent
+      ) as Content;
+      const mergedSiteContentStr = JSON.stringify(finalResolvedContent, null, 2);
+
+      const mergedPagesList = mergePagesThreeWay(
+        Array.isArray(liveBundle.pages) ? liveBundle.pages.filter(isValidManagedPage) : null,
+        serverBaselineRef.current.pages,
+        currentPagesList,
+        dirtySections,
+        hasCustomFiles
+      );
+
+      const managedPaths = new Set(mergedPagesList.map((page) => normalizePageSlug(page.slug)));
       const knownPaths = new Set(Object.keys(breadcrumbRoutes));
 
       // Auto-ensure any custom card or top-nav rubrique path has a corresponding ManagedPage
-      (resolvedContent.home.cards || []).forEach((card) => {
+      (finalResolvedContent.home.cards || []).forEach((card) => {
         const path = normalizePageSlug(card.path);
         if (path !== '/' && !managedPaths.has(path) && !knownPaths.has(path)) {
-          currentPagesList.push({
+          mergedPagesList.push({
             slug: path,
             title: card.title || 'Rubrique',
             description: card.description || 'Description de la rubrique',
             showInNavigation: true,
-            order: currentPagesList.length + 1,
+            order: mergedPagesList.length + 1,
             blocks: [
               { type: 'heading', level: 2, text: card.title || 'Rubrique' },
               { type: 'paragraph', text: card.description || 'Contenu de la rubrique' },
@@ -2294,23 +2834,39 @@ const Admin = () => {
         }
       });
 
-      resolveNavRubriques((resolvedContent.home as { navItems?: unknown }).navItems).forEach((navItem) => {
+      resolveNavRubriques((finalResolvedContent.home as { navItems?: unknown }).navItems).forEach((navItem) => {
         const path = normalizeNavPath(navItem.path);
         if (path !== '/' && !managedPaths.has(path) && !knownPaths.has(path)) {
-          currentPagesList.push(buildDefaultRubriquePage(navItem.label, path, currentPagesList.length + 1));
+          mergedPagesList.push(buildDefaultRubriquePage(navItem.label, path, mergedPagesList.length + 1));
           managedPaths.add(path);
         }
       });
 
-      const validationErrors = validateManagedPages(currentPagesList);
+      const validationErrors = validateManagedPages(mergedPagesList);
       if (validationErrors.length) throw new Error(`Corrigez les erreurs CMS :\n${validationErrors.join('\n')}`);
 
-      const pageDataStr = customFiles?.pageData || window.localStorage.getItem(pageDataDraftStorageKey) || pageDataJson || '{}';
+      const pageDataStr =
+        customFiles?.pageData ||
+        pageDataJsonRef.current ||
+        window.localStorage.getItem(pageDataDraftStorageKey) ||
+        pageDataJson ||
+        '{}';
       const rawParsedPageData = JSON.parse(pageDataStr) as Record<string, unknown>;
+      const sanitizedRubriquesList = rubriques
+        .filter((r) => r.id !== 'contact' && r.path !== '/contact')
+        .map((r, i) => ({ ...r, order: i + 1 }));
+      const threeWayPageData = mergePageDataThreeWay(
+        liveBundle.pageData,
+        serverBaselineRef.current.pageData,
+        rawParsedPageData,
+        dirtySections,
+        sanitizedRubriquesList,
+        hasCustomFiles
+      );
       const mergedPageData = {
         ...defaultPageData,
-        ...rawParsedPageData,
-        ...sanitizeDiagnosticData(rawParsedPageData),
+        ...threeWayPageData,
+        ...sanitizeDiagnosticData(threeWayPageData),
       };
       const parsedPageData = sanitizePageData(mergedPageData);
       const pageDataValidation = validatePageDataDetailed(parsedPageData);
@@ -2318,18 +2874,31 @@ const Admin = () => {
         console.error('[LFJP createPullRequest Validation] Clés en échec :', pageDataValidation.errors, parsedPageData);
         throw new Error(`Erreur de validation JSON (${pageDataValidation.errors[0]}).`);
       }
-      const sanitizedRubriquesList = rubriques
-        .filter((r) => r.id !== 'contact' && r.path !== '/contact')
-        .map((r, i) => ({ ...r, order: i + 1 }));
-      parsedPageData.rubriques = sanitizedRubriquesList;
 
-      const pageTextStr = customFiles?.pageText || pageTextJson || window.localStorage.getItem(pageTextDraftStorageKey) || '{}';
-      const parsedPageText: unknown = JSON.parse(pageTextStr);
-      if (!isValidPageTextOverrides(parsedPageText)) {
+      const pageTextStr =
+        customFiles?.pageText ||
+        pageTextJsonRef.current ||
+        window.localStorage.getItem(pageTextDraftStorageKey) ||
+        pageTextJson ||
+        '{}';
+      const parsedPageTextRaw: unknown = JSON.parse(pageTextStr);
+      if (!isValidPageTextOverrides(parsedPageTextRaw)) {
         throw new Error('Les modifications visuelles des pages sont invalides. Vérifiez leur JSON avant de déployer.');
       }
+      const mergedPageText = mergePageTextThreeWay(
+        liveBundle.pageText,
+        serverBaselineRef.current.pageText,
+        parsedPageTextRaw as Record<string, unknown>,
+        dirtySections,
+        hasCustomFiles
+      );
+      if (!isValidPageTextOverrides(mergedPageText)) {
+        throw new Error('La fusion des modifications visuelles des pages est invalide.');
+      }
 
-      const pagesStr = JSON.stringify({ pages: currentPagesList }, null, 2);
+      const mergedPagesStr = JSON.stringify({ pages: mergedPagesList }, null, 2);
+      const mergedPageDataStr = JSON.stringify(parsedPageData, null, 2);
+      const mergedPageTextStr = JSON.stringify(mergedPageText, null, 2);
 
       const defaultToken = getDefaultDeployToken();
       const activeGithubToken = githubDeployToken || (typeof window !== 'undefined' ? window.localStorage.getItem('lfjp_github_token') : null) || defaultToken;
@@ -2345,10 +2914,10 @@ const Admin = () => {
           directDeploy,
           githubToken: activeGithubToken,
           files: {
-            'src/content/siteContent.json': contentStr,
-            'src/content/pages.json': pagesStr,
-            'src/content/pageData.json': JSON.stringify(parsedPageData, null, 2),
-            'src/content/pageText.json': JSON.stringify(parsedPageText, null, 2),
+            'src/content/siteContent.json': mergedSiteContentStr,
+            'src/content/pages.json': mergedPagesStr,
+            'src/content/pageData.json': mergedPageDataStr,
+            'src/content/pageText.json': mergedPageTextStr,
           },
         }),
       });
@@ -2391,7 +2960,15 @@ const Admin = () => {
       } else {
         setStatus(`Preview demandée : ${result.url || 'Pull Request créée'}`);
       }
-      return result;
+      return {
+        ...result,
+        mergedFiles: {
+          siteContent: mergedSiteContentStr,
+          pages: mergedPagesStr,
+          pageData: mergedPageDataStr,
+          pageText: mergedPageTextStr,
+        },
+      };
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Une erreur inattendue est survenue.';
       setStatus(msg);
@@ -2425,29 +3002,30 @@ const Admin = () => {
 
   const validateAndSaveDraft = (): { ok: true; pageData: Record<string, unknown>; pageDataStr: string; siteContentStr: string; pagesStr: string } | { ok: false; error: string } => {
     try {
-      const baseParsed = JSON.parse(pageDataJson) as Record<string, unknown>;
+      const baseParsed = JSON.parse(pageDataJsonRef.current || pageDataJson) as Record<string, unknown>;
       const merged: Record<string, unknown> = { ...defaultPageData, ...baseParsed };
-      // Read current draft from localStorage first so we NEVER revert recent modifications
+      // Only backfill missing keys from localStorage if baseParsed doesn't already carry them, so active edits are NEVER reverted
       const draftRaw = typeof window !== 'undefined' ? window.localStorage.getItem(pageDataDraftStorageKey) : null;
       if (draftRaw) {
         try {
           const draftParsed = JSON.parse(draftRaw) as Record<string, unknown>;
           if (draftParsed && typeof draftParsed === 'object') {
-            if (draftParsed.budgetData) merged.budgetData = draftParsed.budgetData;
-            if (draftParsed.transportData) merged.transportData = draftParsed.transportData;
-            if (draftParsed.restaurant) merged.restaurant = draftParsed.restaurant;
-            if (draftParsed.elcsData) merged.elcsData = draftParsed.elcsData;
-            if (draftParsed.psdTimelines) merged.psdTimelines = draftParsed.psdTimelines;
-            if (draftParsed.psdAxesData) merged.psdAxesData = draftParsed.psdAxesData;
-            if (draftParsed.psdSurveyData) merged.psdSurveyData = draftParsed.psdSurveyData;
-            if (draftParsed.planStrategique) merged.planStrategique = draftParsed.planStrategique;
-            if (draftParsed.planificationBacBlanc) merged.planificationBacBlanc = draftParsed.planificationBacBlanc;
-            if (draftParsed.keyMetrics) merged.keyMetrics = draftParsed.keyMetrics;
-            if (draftParsed.bacBlancSchedule) merged.bacBlancSchedule = draftParsed.bacBlancSchedule;
-            if (draftParsed.filmAnnuelData) merged.filmAnnuelData = draftParsed.filmAnnuelData;
-            if (draftParsed.methodeData) merged.methodeData = draftParsed.methodeData;
-            if (draftParsed.actionPages) merged.actionPages = draftParsed.actionPages;
-            if (draftParsed.rubriques) merged.rubriques = draftParsed.rubriques;
+            if (!baseParsed.budgetData && draftParsed.budgetData) merged.budgetData = draftParsed.budgetData;
+            if (!baseParsed.transportData && draftParsed.transportData) merged.transportData = draftParsed.transportData;
+            if (!baseParsed.restaurant && draftParsed.restaurant) merged.restaurant = draftParsed.restaurant;
+            if (!baseParsed.elcsData && draftParsed.elcsData) merged.elcsData = draftParsed.elcsData;
+            if (!baseParsed.psdTimelines && draftParsed.psdTimelines) merged.psdTimelines = draftParsed.psdTimelines;
+            if (!baseParsed.psdAxesData && draftParsed.psdAxesData) merged.psdAxesData = draftParsed.psdAxesData;
+            if (!baseParsed.psdSurveyData && draftParsed.psdSurveyData) merged.psdSurveyData = draftParsed.psdSurveyData;
+            if (!baseParsed.planStrategique && draftParsed.planStrategique) merged.planStrategique = draftParsed.planStrategique;
+            if (!baseParsed.diagnosticMeta && draftParsed.diagnosticMeta) merged.diagnosticMeta = draftParsed.diagnosticMeta;
+            if (!baseParsed.planificationBacBlanc && draftParsed.planificationBacBlanc) merged.planificationBacBlanc = draftParsed.planificationBacBlanc;
+            if (!baseParsed.keyMetrics && draftParsed.keyMetrics) merged.keyMetrics = draftParsed.keyMetrics;
+            if (!baseParsed.bacBlancSchedule && draftParsed.bacBlancSchedule) merged.bacBlancSchedule = draftParsed.bacBlancSchedule;
+            if (!baseParsed.filmAnnuelData && draftParsed.filmAnnuelData) merged.filmAnnuelData = draftParsed.filmAnnuelData;
+            if (!baseParsed.methodeData && draftParsed.methodeData) merged.methodeData = draftParsed.methodeData;
+            if (!baseParsed.actionPages && draftParsed.actionPages) merged.actionPages = draftParsed.actionPages;
+            if (!baseParsed.rubriques && draftParsed.rubriques) merged.rubriques = draftParsed.rubriques;
           }
         } catch (draftErr) {
           console.warn('[LFJP saveDraft] Brouillon local ignoré car illisible :', draftErr);
@@ -2465,46 +3043,18 @@ const Admin = () => {
         throw new Error(`Validation JSON échouée (${validation.errors[0]})`);
       }
 
-      const visualOverrides: unknown = JSON.parse(pageTextJson);
+      const activePageTextStr = pageTextJsonRef.current || pageTextJson;
+      const visualOverrides: unknown = JSON.parse(activePageTextStr);
       if (!isValidPageTextOverrides(visualOverrides)) {
         throw new Error('Les modifications visuelles des pages sont invalides.');
       }
 
-      // Preserve latest siteContent and pages drafts saved inside the iframe
-      let latestSiteContentStr = serializedContent;
-      if (typeof window !== 'undefined') {
-        const storedSiteRaw = window.localStorage.getItem(draftStorageKey);
-        if (storedSiteRaw) {
-          try {
-            const parsedSite = JSON.parse(storedSiteRaw) as Content;
-            if (isRecord(parsedSite) && isRecord(parsedSite.home) && isRecord(parsedSite.visionMissionsValeurs)) {
-              latestSiteContentStr = JSON.stringify(parsedSite, null, 2);
-              setContent(parsedSite);
-            }
-          } catch {
-            // fallback to serializedContent
-          }
-        }
-      }
-
-      let latestPagesList = [...pages];
-      if (typeof window !== 'undefined') {
-        const storedPagesRaw = window.localStorage.getItem(pagesDraftStorageKey);
-        if (storedPagesRaw) {
-          try {
-            const parsedPages = JSON.parse(storedPagesRaw) as { pages?: unknown };
-            if (Array.isArray(parsedPages?.pages)) {
-              latestPagesList = parsedPages.pages.filter(isValidManagedPage);
-              setPages(latestPagesList);
-            }
-          } catch {
-            // fallback to pages
-          }
-        }
-      }
-      const latestPagesStr = JSON.stringify({ pages: latestPagesList }, null, 2);
+      // Active React state (contentRef / pagesRef) is authoritative; never revert to stale localStorage
+      const latestSiteContentStr = JSON.stringify(contentRef.current, null, 2);
+      const latestPagesStr = JSON.stringify({ pages: pagesRef.current }, null, 2);
 
       const updatedPageDataStr = JSON.stringify(sanitized, null, 2);
+      pageDataJsonRef.current = updatedPageDataStr;
       setPageDataJson(updatedPageDataStr);
       window.localStorage.setItem(pageDataDraftStorageKey, updatedPageDataStr);
       // Synchronize iframe preview
@@ -2514,7 +3064,7 @@ const Admin = () => {
           window.location.origin
         );
         window.dispatchEvent(
-          new CustomEvent('lfjp_page_data_changed', { detail: sanitized })
+          new CustomEvent('lfjp_page_data_changed', { detail: { ...sanitized, source: 'draft_save' } })
         );
       } catch {
         // ignore
@@ -2522,7 +3072,7 @@ const Admin = () => {
       saveRubriquesDraft(rubriques);
       window.localStorage.setItem(draftStorageKey, latestSiteContentStr);
       window.localStorage.setItem(pagesDraftStorageKey, latestPagesStr);
-      window.localStorage.setItem(pageTextDraftStorageKey, pageTextJson);
+      window.localStorage.setItem(pageTextDraftStorageKey, activePageTextStr);
       setStatus('Brouillon enregistré dans ce navigateur. Il n’est pas encore public.');
       return {
         ok: true,
@@ -2591,14 +3141,17 @@ const Admin = () => {
       },
     };
     const serialized = JSON.stringify(next);
+    pageTextJsonRef.current = serialized;
     setPageTextJson(serialized);
     window.localStorage.setItem(pageTextDraftStorageKey, serialized);
+    markLocalDraftDirty();
+    markDirtySection(`pageText:${visualRoute}`);
     setSelectedVisualElement((selection) => selection ? { ...selection, [field]: value } : selection);
 
     // Full bidirectional sync: if editing any data-linked page, budget, chart, calendar, or project figure
     if (field === 'text') {
       try {
-        const currentPD = JSON.parse(pageDataJson);
+        const currentPD = JSON.parse(pageDataJsonRef.current || pageDataJson);
         const meta = selectedVisualElement.meta;
         let pdChanged = false;
 
@@ -2746,15 +3299,26 @@ const Admin = () => {
   };
 
   const resetDraft = () => {
-    window.localStorage.removeItem(draftStorageKey);
-    window.localStorage.removeItem(pagesDraftStorageKey);
-    window.localStorage.removeItem(pageDataDraftStorageKey);
-    window.localStorage.removeItem(pageTextDraftStorageKey);
-    setContent(siteContent);
-    setPages(pagesFile.pages as ManagedPage[]);
-    setPageDataJson(JSON.stringify({ ...defaultPageData, ...pageDataFile }, null, 2));
-    setPageTextJson(JSON.stringify(publishedPageText, null, 2));
-    setStatus('Brouillon réinitialisé avec le contenu versionné.');
+    clearAllDraftStorage();
+    const baselineSite = (isRecord(serverBaselineRef.current.siteContent.home)
+      ? serverBaselineRef.current.siteContent
+      : siteContent) as Content;
+    const baselinePages = serverBaselineRef.current.pages?.length
+      ? serverBaselineRef.current.pages
+      : (pagesFile.pages as ManagedPage[]);
+    const baselinePD = serverBaselineRef.current.pageData || sanitizePageData({ ...defaultPageData, ...pageDataFile });
+    const baselinePT = serverBaselineRef.current.pageText || publishedPageText;
+    const serializedPD = JSON.stringify(baselinePD, null, 2);
+    const serializedPT = JSON.stringify(baselinePT, null, 2);
+    contentRef.current = baselineSite;
+    pagesRef.current = baselinePages;
+    pageDataJsonRef.current = serializedPD;
+    pageTextJsonRef.current = serializedPT;
+    setContentRaw(baselineSite);
+    setPagesRaw(baselinePages);
+    setPageDataJson(serializedPD);
+    setPageTextJson(serializedPT);
+    setStatus('Brouillon réinitialisé avec le contenu publié.');
   };
 
   const addPage = (template: 'default' | 'project' | 'gallery' | 'data' = 'default') => {
@@ -3178,6 +3742,29 @@ const Admin = () => {
       const ps = (data.planStrategique as Record<string, string>) || { title: '', subtitle: '' };
       return { ...data, planStrategique: { ...ps, [field]: value } };
     });
+  };
+
+  const updateDiagnosticMeta = (field: 'heroTitle' | 'heroSubtitle', value: string) => {
+    updateEditablePageData((data) => {
+      const currentMeta = (data.diagnosticMeta as { heroTitle?: string; heroSubtitle?: string } | undefined) || {
+        heroTitle: 'Diagnostic',
+        heroSubtitle: 'Analyse de la situation actuelle pour orienter le développement',
+      };
+      return { ...data, diagnosticMeta: { ...currentMeta, [field]: value } };
+    });
+  };
+
+  const updateVisionMeta = (
+    field: 'heroTitle' | 'heroSubtitle' | 'visionSectionTitle' | 'missionsSectionTitle' | 'valeursSectionTitle',
+    value: string
+  ) => {
+    setContent((current) => ({
+      ...current,
+      visionMissionsValeurs: {
+        ...current.visionMissionsValeurs,
+        [field]: value,
+      },
+    }));
   };
 
   const updateTimelineRange = (axis: string, field: 'startYear' | 'endYear', value: number) => updateEditablePageData((data) => {
@@ -6011,35 +6598,24 @@ const Admin = () => {
             <CardContent className="space-y-6 pt-5">
               {methodeSubTab === 'content' && (
                 <div className="space-y-6">
-                  <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-5 space-y-3">
-                    <h4 className="font-bold text-sm text-sky-900 flex items-center gap-2">
-                      <Sliders className="h-4 w-4 text-sky-600" /> La démarche d'élaboration participative en 7 étapes
-                    </h4>
-                    <p className="text-xs text-slate-700 leading-relaxed">
-                      La méthode du Plan Stratégique de Développement (PSD) 2026-2030 repose sur une gouvernance concertée associant enseignants, parents d’élèves, personnels non-enseignants, élèves et partenaires institutionnels (AEFE, Ambassade de France, SCAC).
-                    </p>
-                    <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3 pt-2">
-                      {[
-                        { step: '1', title: 'Cadrage stratégique', desc: 'Définition des orientations prioritaires et du calendrier' },
-                        { step: '2', title: 'Diagnostic partagé', desc: 'Enquêtes ELCS, cantine, indicateurs et état des lieux' },
-                        { step: '3', title: 'Ateliers de concertation', desc: 'Groupes de travail thématiques avec toutes les parties prenantes' },
-                        { step: '4', title: 'Rédaction des 4 axes', desc: 'Déclinaison des objectifs opérationnels et fiches projets' },
-                        { step: '5', title: 'Chiffrage & Jalons', desc: 'Budgétisation pluriannuelle et programmation temporelle' },
-                        { step: '6', title: 'Validation démocratique', desc: 'Approbation en Conseil d’Établissement et transmission AEFE' },
-                      ].map((item) => (
-                        <div key={item.step} className="p-3 rounded-lg border bg-white text-xs">
-                          <span className="font-bold text-sky-700">Étape {item.step} :</span>
-                          <span className="font-semibold text-slate-900 ml-1">{item.title}</span>
-                          <p className="text-slate-500 mt-1">{item.desc}</p>
-                        </div>
-                      ))}
-                    </div>
+                  <div className="rounded-xl border border-sky-200 bg-white p-4 shadow-sm">
+                    <AdminMethodeEditor
+                      defaultOpen
+                      compact
+                      methodeData={(getEditablePageData().methodeData as MethodeData) || defaultMethodeData}
+                      onChange={(nextMethode) => {
+                        updateEditablePageData((data) => ({
+                          ...data,
+                          methodeData: nextMethode,
+                        }));
+                      }}
+                    />
                   </div>
 
                   <div className="rounded-xl border bg-white p-5 shadow-sm space-y-3">
                     <div className="flex items-center justify-between">
                       <div>
-                        <h4 className="font-bold text-sm text-slate-900">Éditer les blocs de contenu de la page Méthode</h4>
+                        <h4 className="font-bold text-sm text-slate-900">Éditer les blocs complémentaires de la page Méthode</h4>
                         <p className="text-xs text-slate-500">Ajoutez des paragraphes, des sections, des graphiques ou des citations.</p>
                       </div>
                       <Button
@@ -6170,12 +6746,68 @@ const Admin = () => {
             </CardHeader>
 
             <CardContent className="space-y-6 pt-5">
+              {/* En-tête Hero & Titres des sections de Vision, Missions & Valeurs */}
+              <div className="rounded-xl border border-rose-200 bg-rose-50/40 p-4 space-y-3">
+                <div>
+                  <h4 className="font-bold text-sm text-rose-950">
+                    En-tête Hero & Titres des sections (/vision-missions-valeurs)
+                  </h4>
+                  <p className="text-xs text-slate-600">
+                    Personnalisez la bannière d’en-tête et les titres des 3 blocs affichés sur la page publique.
+                  </p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid gap-1">
+                    <Label className="text-xs font-semibold text-slate-700">Titre Hero</Label>
+                    <Input
+                      value={content.visionMissionsValeurs.heroTitle ?? 'NOTRE VISION, NOS MISSIONS, NOS VALEURS'}
+                      onChange={(e) => updateVisionMeta('heroTitle', e.target.value)}
+                      className="h-8 text-xs font-bold bg-white"
+                    />
+                  </div>
+                  <div className="grid gap-1">
+                    <Label className="text-xs font-semibold text-slate-700">Sous-titre Hero</Label>
+                    <Input
+                      value={content.visionMissionsValeurs.heroSubtitle ?? 'Lycée Français Jacques Prévert - Sénégal'}
+                      onChange={(e) => updateVisionMeta('heroSubtitle', e.target.value)}
+                      className="h-8 text-xs bg-white"
+                    />
+                  </div>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="grid gap-1">
+                    <Label className="text-xs font-semibold text-slate-700">Titre Section 1 (Vision)</Label>
+                    <Input
+                      value={content.visionMissionsValeurs.visionSectionTitle ?? 'NOTRE VISION'}
+                      onChange={(e) => updateVisionMeta('visionSectionTitle', e.target.value)}
+                      className="h-8 text-xs bg-white"
+                    />
+                  </div>
+                  <div className="grid gap-1">
+                    <Label className="text-xs font-semibold text-slate-700">Titre Section 2 (Missions)</Label>
+                    <Input
+                      value={content.visionMissionsValeurs.missionsSectionTitle ?? 'NOS MISSIONS'}
+                      onChange={(e) => updateVisionMeta('missionsSectionTitle', e.target.value)}
+                      className="h-8 text-xs bg-white"
+                    />
+                  </div>
+                  <div className="grid gap-1">
+                    <Label className="text-xs font-semibold text-slate-700">Titre Section 3 (Valeurs)</Label>
+                    <Input
+                      value={content.visionMissionsValeurs.valeursSectionTitle ?? 'NOS VALEURS'}
+                      onChange={(e) => updateVisionMeta('valeursSectionTitle', e.target.value)}
+                      className="h-8 text-xs bg-white"
+                    />
+                  </div>
+                </div>
+              </div>
+
               {/* Sub-tab 1: Vision */}
               {visionSubTab === 'vision' && (
                 <div className="space-y-4">
                   <div className="flex items-center justify-between border-b pb-2">
                     <div>
-                      <h4 className="font-bold text-sm text-french-blue">Vision directrice à l’horizon 2030</h4>
+                      <h4 className="font-bold text-sm text-french-blue">Vision directrice</h4>
                       <p className="text-xs text-slate-500">Paragraphes décrivant l’ambition globale du LFJP.</p>
                     </div>
                     <Button type="button" size="sm" variant="outline" onClick={() => setContent((current) => ({ ...current, visionMissionsValeurs: { ...current.visionMissionsValeurs, vision: [...current.visionMissionsValeurs.vision, 'Nouveau paragraphe de vision.'] } }))}>
@@ -6371,6 +7003,45 @@ const Admin = () => {
             </CardHeader>
 
             <CardContent className="space-y-6 pt-5">
+              {/* En-tête Hero de la page Diagnostic */}
+              {(() => {
+                const diagnosticMeta =
+                  (getEditablePageData().diagnosticMeta as { heroTitle?: string; heroSubtitle?: string } | undefined) || {
+                    heroTitle: 'Diagnostic',
+                    heroSubtitle: 'Analyse de la situation actuelle pour orienter le développement',
+                  };
+                return (
+                  <div className="rounded-xl border border-purple-200 bg-purple-50/40 p-4 space-y-3">
+                    <div>
+                      <h4 className="font-bold text-sm text-purple-950">
+                        En-tête principal de la page Diagnostic (/diagnostic)
+                      </h4>
+                      <p className="text-xs text-slate-600">
+                        Modifiez le titre et le sous-titre affichés en haut de la page publique Diagnostic.
+                      </p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="grid gap-1">
+                        <Label className="text-xs font-semibold text-slate-700">Titre Hero Diagnostic</Label>
+                        <Input
+                          value={String(diagnosticMeta.heroTitle ?? 'Diagnostic')}
+                          onChange={(e) => updateDiagnosticMeta('heroTitle', e.target.value)}
+                          className="h-8 text-xs font-bold bg-white"
+                        />
+                      </div>
+                      <div className="grid gap-1">
+                        <Label className="text-xs font-semibold text-slate-700">Sous-titre Hero Diagnostic</Label>
+                        <Input
+                          value={String(diagnosticMeta.heroSubtitle ?? 'Analyse de la situation actuelle pour orienter le développement')}
+                          onChange={(e) => updateDiagnosticMeta('heroSubtitle', e.target.value)}
+                          className="h-8 text-xs bg-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
               {/* Sub-tab 1: ELCS */}
               {diagnosticSubTab === 'elcs' && (
                 <div className="space-y-6">
@@ -6660,14 +7331,14 @@ const Admin = () => {
                   <div>
                     <div className="flex items-center gap-2 flex-wrap">
                       <CardTitle className="text-xl text-emerald-950 font-playfair font-bold">
-                        5. Rubrique Plan Stratégique de Développement (2026–2030)
+                        5. Rubrique Plan Stratégique de Développement
                       </CardTitle>
                       <span className="rounded bg-emerald-100 text-emerald-800 text-xs font-semibold px-2 py-0.5">
                         Pilier 4 (/plan-strategique)
                       </span>
                     </div>
                     <CardDescription className="text-xs text-slate-500 mt-0.5">
-                      Gérez les 4 axes stratégiques, jalons temporels, fiches projets, organisation du Bac Blanc et Films Annuels.
+                      Gérez l’en-tête général, les 4 axes stratégiques, jalons temporels, fiches projets, organisation du Bac Blanc et Films Annuels.
                     </CardDescription>
                   </div>
                 </div>
@@ -6761,7 +7432,58 @@ const Admin = () => {
             </CardHeader>
 
             <CardContent className="space-y-6 pt-5">
+              {/* En-tête principal du Plan Stratégique (Titre & Sous-titre / Horizon affichés sur /plan-strategique) */}
               {(() => {
+                const planMeta =
+                  (getEditablePageData().planStrategique as { title?: string; subtitle?: string } | undefined) || {
+                    title: 'PLAN STRATÉGIQUE DE DÉVELOPPEMENT',
+                    subtitle: 'Lycée Français Jacques Prévert (2026-2030)',
+                  };
+                return (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4 space-y-3">
+                    <div>
+                      <h4 className="font-bold text-sm text-emerald-950">
+                        En-tête principal de la page Plan Stratégique (/plan-strategique)
+                      </h4>
+                      <p className="text-xs text-slate-600">
+                        Modifiez directement le grand titre et le sous-titre / période affichés sur la bannière publique (ex : Lycée Français Jacques Prévert (2026-2031)).
+                      </p>
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="grid gap-1">
+                        <Label htmlFor="admin-plan-strategique-title" className="text-xs font-semibold text-slate-700">
+                          Titre principal du Plan Stratégique
+                        </Label>
+                        <Input
+                          id="admin-plan-strategique-title"
+                          value={String(planMeta.title || '')}
+                          onChange={(e) => updatePlanStrategiqueGeneral('title', e.target.value)}
+                          className="h-8 text-xs font-bold bg-white"
+                        />
+                      </div>
+                      <div className="grid gap-1">
+                        <Label htmlFor="admin-plan-strategique-subtitle" className="text-xs font-semibold text-slate-700">
+                          Sous-titre / Horizon
+                        </Label>
+                        <Input
+                          id="admin-plan-strategique-subtitle"
+                          value={String(planMeta.subtitle || '')}
+                          onChange={(e) => updatePlanStrategiqueGeneral('subtitle', e.target.value)}
+                          className="h-8 text-xs bg-white"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
+
+              {(() => {
+                const planMetaForLabels =
+                  (getEditablePageData().planStrategique as { title?: string; subtitle?: string } | undefined) || {
+                    subtitle: 'Lycée Français Jacques Prévert (2026-2030)',
+                  };
+                const horizonMatch = String(planMetaForLabels.subtitle || '').match(/(\d{4}\s*[-–]\s*\d{4})/);
+                const planHorizonLabel = horizonMatch ? horizonMatch[1].replace(/\s*-\s*/, '–') : '2026–2030';
                 // Official Category Definitions matching Netlify https://psd-lfjp.netlify.app/plan-strategique
                 const AXE1_CATEGORIES = [
                   {
@@ -7481,7 +8203,7 @@ const Admin = () => {
                             { id: 'transport' as const, label: '🚌 Transport Scolaire & Familles', badge: 'Circuits' },
                             { id: 'indicateurs' as const, label: '📊 Indicateurs & Budget de l’Axe 1', badge: 'Graphiques' },
                             { id: 'fiches' as const, label: '📁 Fiches Projets & Sous-pages', badge: '15 fiches' },
-                            { id: 'jalons' as const, label: '⏱️ Jalons & Calendrier 2026–2030', badge: 'Jalons' },
+                            { id: 'jalons' as const, label: `⏱️ Jalons & Calendrier ${planHorizonLabel}`, badge: 'Jalons' },
                           ].map((sub) => (
                             <Button
                               key={sub.id}
@@ -7581,7 +8303,7 @@ const Admin = () => {
                           {[
                             { id: 'indicateurs' as const, label: '📊 Indicateurs & Budget de l’Axe 2', badge: 'Graphiques' },
                             { id: 'fiches' as const, label: '📁 Fiches Projets & Cursus de l’Axe 2', badge: '8 fiches' },
-                            { id: 'jalons' as const, label: '⏱️ Jalons & Calendrier 2026–2030', badge: 'Jalons' },
+                            { id: 'jalons' as const, label: `⏱️ Jalons & Calendrier ${planHorizonLabel}`, badge: 'Jalons' },
                           ].map((sub) => (
                             <Button
                               key={sub.id}
@@ -7648,7 +8370,7 @@ const Admin = () => {
                           {[
                             { id: 'indicateurs' as const, label: '📊 Indicateurs & Budget de l’Axe 3', badge: 'Graphiques' },
                             { id: 'fiches' as const, label: '📁 Fiches Projets & Équipements de l’Axe 3', badge: '10 fiches' },
-                            { id: 'jalons' as const, label: '⏱️ Jalons & Calendrier 2026–2030', badge: 'Jalons' },
+                            { id: 'jalons' as const, label: `⏱️ Jalons & Calendrier ${planHorizonLabel}`, badge: 'Jalons' },
                           ].map((sub) => (
                             <Button
                               key={sub.id}
@@ -7717,7 +8439,7 @@ const Admin = () => {
                             { id: 'film-annuel' as const, label: '📅 Films Annuels par Cycle', badge: 'Cycles 3e-Term' },
                             { id: 'indicateurs' as const, label: '📊 Indicateurs & Budget de l’Axe 4', badge: 'Graphiques' },
                             { id: 'fiches' as const, label: '📁 Fiches Projets & Orientation', badge: '12 fiches' },
-                            { id: 'jalons' as const, label: '⏱️ Jalons & Calendrier 2026–2030', badge: 'Jalons' },
+                            { id: 'jalons' as const, label: `⏱️ Jalons & Calendrier ${planHorizonLabel}`, badge: 'Jalons' },
                           ].map((sub) => (
                             <Button
                               key={sub.id}
@@ -7976,7 +8698,7 @@ const Admin = () => {
                           <div className="flex flex-wrap items-center justify-between gap-4">
                             <div>
                               <span className="rounded bg-emerald-600 text-white text-[11px] font-bold px-2.5 py-0.5 uppercase tracking-wider">
-                                Plan Stratégique LFJP (2026–2030)
+                                Plan Stratégique LFJP ({planHorizonLabel})
                               </span>
                               <h3 className="text-lg font-playfair font-bold text-slate-900 mt-2">
                                 Vue d’ensemble & Architecture Complète des 4 Axes
@@ -8002,34 +8724,6 @@ const Admin = () => {
                             </div>
                           </div>
                         </div>
-
-                        {/* Overview General Plan Title & Subtitle */}
-                        {(() => {
-                          const planMeta = (getEditablePageData().planStrategique as { title?: string; subtitle?: string }) || {
-                            title: 'PLAN STRATÉGIQUE DE DÉVELOPPEMENT',
-                            subtitle: '2026 – 2030',
-                          };
-                          return (
-                            <div className="grid gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 shadow-xs">
-                              <div className="grid gap-1">
-                                <Label className="text-xs font-semibold text-slate-700">Titre principal du Plan Stratégique</Label>
-                                <Input
-                                  value={String(planMeta.title || '')}
-                                  onChange={(e) => updatePlanStrategiqueGeneral('title', e.target.value)}
-                                  className="h-8 text-xs font-bold bg-white"
-                                />
-                              </div>
-                              <div className="grid gap-1">
-                                <Label className="text-xs font-semibold text-slate-700">Sous-titre / Horizon</Label>
-                                <Input
-                                  value={String(planMeta.subtitle || '')}
-                                  onChange={(e) => updatePlanStrategiqueGeneral('subtitle', e.target.value)}
-                                  className="h-8 text-xs bg-white"
-                                />
-                              </div>
-                            </div>
-                          );
-                        })()}
 
                         {/* Search bar across all axes */}
                         <div className="relative">

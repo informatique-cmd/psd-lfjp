@@ -9,11 +9,18 @@ import { sanitizeMethodeData } from '@/lib/pageDataSanitizer';
 export interface AdminMethodeEditorProps {
   methodeData: MethodeData;
   onChange: (next: MethodeData) => void;
+  defaultOpen?: boolean;
+  compact?: boolean;
 }
 
-export const AdminMethodeEditor: React.FC<AdminMethodeEditorProps> = ({ methodeData, onChange }) => {
+export const AdminMethodeEditor: React.FC<AdminMethodeEditorProps> = ({
+  methodeData,
+  onChange,
+  defaultOpen = false,
+  compact = false,
+}) => {
   const { isPrivileged, showEditorControls } = usePrivilegedAccess();
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(defaultOpen);
 
   if (!isPrivileged || !showEditorControls) {
     return null;
@@ -34,7 +41,7 @@ export const AdminMethodeEditor: React.FC<AdminMethodeEditorProps> = ({ methodeD
   };
 
   return (
-    <div className="container mx-auto px-6 pt-6" data-interactive="true">
+    <div className={compact ? 'w-full' : 'container mx-auto px-6 pt-6'} data-interactive="true">
       <div className="rounded-2xl border border-purple-200 bg-white p-4 sm:p-5 shadow-sm text-slate-800">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-purple-100 pb-3">
           <div className="flex items-center gap-2.5">

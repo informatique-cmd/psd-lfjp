@@ -234,6 +234,40 @@ export const AdminPlanStrategiqueEditor: React.FC<AdminPlanStrategiqueEditorProp
                   1. En-tête & Paramètres clés de l&apos;Axe
                 </span>
               </div>
+              <div className="grid gap-3 sm:grid-cols-2 rounded-lg border border-purple-100 bg-purple-50/40 p-3">
+                <div>
+                  <label className="text-[11px] font-bold text-purple-950 block mb-1">
+                    Titre principal du Plan Stratégique (Hero)
+                  </label>
+                  <Input
+                    value={planStrategique?.title || ''}
+                    onChange={(e) =>
+                      emit(
+                        psdAxesData,
+                        psdTimelines,
+                        { ...planStrategique, title: e.target.value }
+                      )
+                    }
+                    className="h-8 text-xs bg-white font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="text-[11px] font-bold text-purple-950 block mb-1">
+                    Sous-titre / Horizon du Plan (ex: Lycée Français Jacques Prévert (2026-2031))
+                  </label>
+                  <Input
+                    value={planStrategique?.subtitle || ''}
+                    onChange={(e) =>
+                      emit(
+                        psdAxesData,
+                        psdTimelines,
+                        { ...planStrategique, subtitle: e.target.value }
+                      )
+                    }
+                    className="h-8 text-xs bg-white"
+                  />
+                </div>
+              </div>
               <div className="grid gap-3 sm:grid-cols-3">
                 <div>
                   <label className="text-[11px] font-bold text-slate-700 block mb-1">

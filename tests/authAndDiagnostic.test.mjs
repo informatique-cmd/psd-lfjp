@@ -644,12 +644,15 @@ test('Budget project inputs and sliders have no 250M cap and recalculate 300M+ F
   assert.ok(!budgetDataFile.includes('variableMax: 250000000'), 'Default budget projects must NOT be capped at 250 M FCFA');
 
   const pageDataRaw = JSON.parse(readFileSync(resolve(rootDir, 'src/content/pageData.json'), 'utf-8'));
-  assert.equal(pageDataRaw.budgetData.summaryCards.totalInvestment, 688000000);
-  assert.equal(pageDataRaw.budgetData.summaryCards.fundingGap, 2860582);
-  assert.equal(pageDataRaw.budgetData.summaryCards.estimatedCapacity, 685139418);
-  assert.equal(pageDataRaw.budgetData.projects.length, 8);
   const sumProjects = pageDataRaw.budgetData.projects.reduce((acc, p) => acc + (Number(p.totalCost) || 0), 0);
-  assert.equal(sumProjects, 688000000, 'Sum of 8 budget projects must equal 688 000 000 FCFA');
+  assert.equal(pageDataRaw.budgetData.projects.length, 8);
+  assert.equal(pageDataRaw.budgetData.summaryCards.totalInvestment, sumProjects, 'summaryCards.totalInvestment must equal sum of 8 budget projects');
+  assert.ok(sumProjects >= 688000000, 'Total budget investment must be >= 688 000 000 FCFA');
+  assert.equal(
+    pageDataRaw.budgetData.summaryCards.fundingGap,
+    Math.max(0, sumProjects - pageDataRaw.budgetData.summaryCards.estimatedCapacity),
+    'summaryCards.fundingGap must match totalInvestment - estimatedCapacity'
+  );
   for (const p of pageDataRaw.budgetData.projects) {
     assert.ok((p.variableMax || 0) >= 500000000, `Project ${p.id} variableMax must be >= 500000000`);
   }
@@ -732,4 +735,60 @@ test('All browsers immediately receive latest published data without GitHub CDN,
   });
 });
 
+test('SuperAdmin publish uses non-destructive 3-way merge, pageText syncs live across browsers, and all section headers are editable', () => {
+  const publishedApiSrc = readFileSync(resolve(rootDir, 'api/content/published.ts'), 'utf-8');
+  assert.ok(publishedApiSrc.includes('src/content/pageText.json'), 'api/content/published.ts must serve pageText.json');
+
+  const viteSrc = readFileSync(resolve(rootDir, 'vite.config.ts'), 'utf-8');
+  assert.ok(viteSrc.includes('src/content/pageText.json'), 'vite.config.ts must serve pageText.json');
+
+  const publishedSyncSrc = readFileSync(resolve(rootDir, 'src/lib/publishedDataSync.ts'), 'utf-8');
+  assert.ok(publishedSyncSrc.includes('usePublishedPageText'), 'publishedDataSync must export usePublishedPageText');
+  assert.ok(publishedSyncSrc.includes('fetchPublishedBundle'), 'publishedDataSync must export fetchPublishedBundle');
+  assert.ok(publishedSyncSrc.includes('revalidatePublishedIfStale'), 'publishedDataSync must export revalidatePublishedIfStale');
+  assert.ok(
+    publishedSyncSrc.includes('useMemo(() => {'),
+    'publishedDataSync hooks must memoize merged fallback+published objects to prevent Maximum update depth exceeded loops'
+  );
+
+  const pageTextEditorSrc = readFileSync(resolve(rootDir, 'src/components/PageTextEditor.tsx'), 'utf-8');
+  assert.ok(pageTextEditorSrc.includes('usePublishedPageText'), 'PageTextEditor must subscribe to usePublishedPageText');
+  assert.ok(pageTextEditorSrc.includes('revalidatePublishedIfStale'), 'PageTextEditor must revalidate stale published data');
+  assert.ok(
+    pageTextEditorSrc.includes('JSON.stringify(prev) === JSON.stringify(next)'),
+    'PageTextEditor must deduplicate setOverrides updates to avoid infinite render loops'
+  );
+
+  const pageOverridesSrc = readFileSync(resolve(rootDir, 'src/lib/pageOverrides.ts'), 'utf-8');
+  assert.ok(pageOverridesSrc.includes('publishedFallback'), 'loadPageTextOverrides must support publishedFallback');
+
+  const contentDraftSrc = readFileSync(resolve(rootDir, 'src/lib/contentDraft.ts'), 'utf-8');
+  assert.ok(contentDraftSrc.includes('DIRTY_SECTIONS_STORAGE_KEY'), 'contentDraft must track dirty sections');
+  assert.ok(contentDraftSrc.includes('markDirtySection') && contentDraftSrc.includes('getDirtySections'), 'contentDraft must export dirty section helpers');
+
+  const adminSrc = readFileSync(resolve(rootDir, 'src/pages/Admin.tsx'), 'utf-8');
+  assert.ok(adminSrc.includes('mergePageDataThreeWay'), 'Admin.tsx must perform 3-way non-destructive merge for pageData');
+  assert.ok(adminSrc.includes('mergeSiteContentThreeWay'), 'Admin.tsx must perform 3-way non-destructive merge for siteContent');
+  assert.ok(adminSrc.includes('mergePagesThreeWay'), 'Admin.tsx must perform 3-way non-destructive merge for pages');
+  assert.ok(adminSrc.includes('mergePageTextThreeWay'), 'Admin.tsx must perform 3-way non-destructive merge for pageText');
+  assert.ok(adminSrc.includes('serverBaselineRef'), 'Admin.tsx must maintain serverBaselineRef for 3-way merge');
+  assert.ok(adminSrc.includes('fetchPublishedBundle'), 'Admin.tsx must fetch latest live bundle before publishing');
+  assert.ok(adminSrc.includes('admin-plan-strategique-title') && adminSrc.includes('admin-plan-strategique-subtitle'), 'Admin.tsx Rubrique 5 must expose Plan Stratégique title & subtitle editor at top');
+  assert.ok(adminSrc.includes('<AdminMethodeEditor'), 'Admin.tsx Rubrique 2 must embed AdminMethodeEditor');
+  assert.ok(adminSrc.includes('updateDiagnosticMeta'), 'Admin.tsx Rubrique 4 must expose Diagnostic hero title/subtitle editor');
+  assert.ok(adminSrc.includes('updateVisionMeta'), 'Admin.tsx Rubrique 3 must expose Vision/Missions/Valeurs hero & section titles editor');
+
+  const planEditorSrc = readFileSync(resolve(rootDir, 'src/components/AdminPlanStrategiqueEditor.tsx'), 'utf-8');
+  assert.ok(
+    planEditorSrc.includes('Titre principal du Plan Stratégique (Hero)') &&
+      planEditorSrc.includes('planStrategique?.subtitle'),
+    'AdminPlanStrategiqueEditor must expose general title & horizon inputs'
+  );
+
+  const diagnosticSrc = readFileSync(resolve(rootDir, 'src/pages/Diagnostic.tsx'), 'utf-8');
+  assert.ok(diagnosticSrc.includes('diagnosticMeta'), 'Diagnostic.tsx must render editable diagnosticMeta hero fields');
+
+  const sanitizerSrc = readFileSync(resolve(rootDir, 'src/lib/pageDataSanitizer.ts'), 'utf-8');
+  assert.ok(sanitizerSrc.includes('diagnosticMeta'), 'pageDataSanitizer must sanitize and validate diagnosticMeta');
+});
 

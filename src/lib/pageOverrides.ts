@@ -12,8 +12,8 @@ export type PageTextOverrides = Record<string, Record<string, PageElementOverrid
 
 export const pageTextDraftStorageKey = 'lfjp-admin-page-text-draft';
 
-export const loadPageTextOverrides = (): PageTextOverrides => {
-  const fallback = publishedOverrides as PageTextOverrides;
+export const loadPageTextOverrides = (publishedFallback?: PageTextOverrides): PageTextOverrides => {
+  const fallback = publishedFallback || (publishedOverrides as PageTextOverrides);
   if (!isContentDraftPreview()) return fallback;
   try {
     const saved = window.localStorage.getItem(pageTextDraftStorageKey);
@@ -98,6 +98,22 @@ const formatConvertedCurrency = (amount: number, fromCurrency: 'XOF' | 'EUR', ta
   }).format(valueInTarget);
 };
 
+const isProtectedInteractiveNode = (node: Node): boolean => {
+  const el = node instanceof Element ? node : node.parentElement;
+  if (!el) return false;
+  return Boolean(
+    el.closest('#admin-dashboard-root') ||
+    el.closest('[data-interactive="true"]') ||
+    el.closest('.admin-dashboard-interactive') ||
+    el.closest('input') ||
+    el.closest('textarea') ||
+    el.closest('select') ||
+    el.closest('option') ||
+    el.closest('[role="slider"]') ||
+    el.closest('[role="tab"]')
+  );
+};
+
 let isApplyingOverrides = false;
 
 export const applyPageTextOverrides = (root: HTMLElement, pathname: string, overrides: PageTextOverrides) => {
@@ -121,7 +137,7 @@ export const applyPageTextOverrides = (root: HTMLElement, pathname: string, over
             }
           }
         }
-        if (!node || !node.parentNode) return;
+        if (!node || !node.parentNode || isProtectedInteractiveNode(node)) return;
 
         if (override.text !== undefined && node.nodeType === Node.TEXT_NODE) {
           let nextText = override.text;

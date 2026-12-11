@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
+import publishedPageTextFile from '@/content/pageText.json';
 import { applyPageTextOverrides, getNodePath, loadPageTextOverrides, pageTextDraftStorageKey, type PageElementOverride, type PageTextOverrides } from '@/lib/pageOverrides';
 import { isContentDraftPreview } from '@/lib/contentDraft';
+import { revalidatePublishedIfStale, usePublishedPageText } from '@/lib/publishedDataSync';
 import { loadActiveUserProfile } from '@/data/adminProfilesAndRubriques';
 import { isPrivilegedUser } from '@/lib/authAccess';
 
@@ -17,7 +19,26 @@ const PageTextEditor = () => {
   const editingRequested = editParam === '1' && isEmbeddedInAdmin;
   const [isAdmin, setIsAdmin] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
-  const [overrides, setOverrides] = useState<PageTextOverrides>(loadPageTextOverrides);
+  const publishedPageText = usePublishedPageText(publishedPageTextFile as PageTextOverrides);
+  const publishedPageTextRef = useRef(publishedPageText);
+  publishedPageTextRef.current = publishedPageText;
+
+  const [overrides, setOverrides] = useState<PageTextOverrides>(() => loadPageTextOverrides(publishedPageText));
+
+  const applyNextOverrides = useCallback((baseOverrides: PageTextOverrides) => {
+    const next = loadPageTextOverrides(baseOverrides);
+    setOverrides((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+  }, []);
+
+  useEffect(() => {
+    applyNextOverrides(publishedPageText);
+  }, [publishedPageText, applyNextOverrides]);
+
+  useEffect(() => {
+    if (!isEditorRoute) {
+      revalidatePublishedIfStale();
+    }
+  }, [isEditorRoute, location.pathname]);
 
   const checkAuth = React.useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -89,24 +110,25 @@ const PageTextEditor = () => {
 
   useEffect(() => {
     const syncOverrides = (event: StorageEvent) => {
-      if (event.key !== pageTextDraftStorageKey || !event.newValue) return;
-      try {
-        setOverrides(JSON.parse(event.newValue) as PageTextOverrides);
-      } catch {
-        // ignore draft parse error
-      }
+      if (event.key !== pageTextDraftStorageKey) return;
+      applyNextOverrides(publishedPageTextRef.current);
+    };
+    const syncCustomOverrides = () => {
+      applyNextOverrides(publishedPageTextRef.current);
     };
     window.addEventListener('storage', syncOverrides);
-    return () => window.removeEventListener('storage', syncOverrides);
-  }, []);
+    window.addEventListener('lfjp_page_text_changed', syncCustomOverrides);
+    window.addEventListener('lfjp_draft_cleared', syncCustomOverrides);
+    return () => {
+      window.removeEventListener('storage', syncOverrides);
+      window.removeEventListener('lfjp_page_text_changed', syncCustomOverrides);
+      window.removeEventListener('lfjp_draft_cleared', syncCustomOverrides);
+    };
+  }, [applyNextOverrides]);
 
   useEffect(() => {
     const root = document.getElementById('root');
     if (!root || isEditorRoute) return;
-
-    // Do NOT run DOM mutation observer on the public website!
-    // It is only used when actively inside the admin iframe preview or draft preview.
-    if (!isEmbeddedInAdmin && !isContentDraftPreview()) return;
 
     const pageOverrides = overrides[location.pathname];
     if (!pageOverrides || Object.keys(pageOverrides).length === 0) {
@@ -290,7 +312,7 @@ const isInteractiveElement = (el: Element | null): boolean => {
 
     document.addEventListener('pointerdown', handlePointerDown, true);
     return () => document.removeEventListener('pointerdown', handlePointerDown, true);
-  }, [isEmbeddedInAdmin, isAdmin, isEditing, isEditorRoute, location.pathname, overrides]);
+  }, [isEmbeddedInAdmin, isAdmin, isEditing, isEditorRoute, location.pathname]);
 
   // Bottom floating widget is removed entirely to keep the view clean and unhindered.
   return null;
