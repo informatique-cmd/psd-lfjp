@@ -274,7 +274,7 @@
   },
   "planStrategique": {
     "title": "PLAN STRATÉGIQUE DE DÉVELOPPEMENT",
-    "subtitle": "Lycée Français Jacques Prévert (2026-2030)"
+    "subtitle": "Lycée Français Jacques Prévert (2026-2031)"
   },
   "planificationBacBlanc": {
     "badge": "Planification des épreuves",
@@ -2318,6 +2318,10 @@
     ]
   },
   "actionPages": {},
+  "diagnosticMeta": {
+    "heroTitle": "Diagnostic",
+    "heroSubtitle": "Analyse de la situation actuelle pour orienter le développement"
+  },
   "rubriques": [
     {
       "id": "accueil",

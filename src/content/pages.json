@@ -1,3 +1,28 @@
 {
-  "pages": []
+  "pages": [
+    {
+      "slug": "/plan-strategique",
+      "title": "Plan Stratégique",
+      "description": "Contenu de la rubrique Plan Stratégique.",
+      "showInNavigation": true,
+      "order": 1,
+      "blocks": [
+        {
+          "type": "heading",
+          "level": 2,
+          "text": "Plan Stratégique"
+        },
+        {
+          "type": "paragraph",
+          "text": "Rédigez et structurez le contenu de cette rubrique avec des sections, paragraphes et blocs multimédias."
+        },
+        {
+          "type": "callout",
+          "title": "Points clés",
+          "text": "Présentez ici les objectifs et points essentiels de cette rubrique.",
+          "tone": "blue"
+        }
+      ]
+    }
+  ]
 }
