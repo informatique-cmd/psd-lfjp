@@ -48,10 +48,10 @@ import { usePublishedPageData } from '@/lib/publishedDataSync';
 
 const XOF_TO_EUR = 655.957;
 const YEARS = [2026, 2027, 2028, 2029, 2030];
-const EXTENDED_YEARS = [2025, 2026, 2027, 2028, 2029, 2030, 2031, 2032, 2033, 2034, 2035];
 const DEFAULT_BASE_REVENUE = 1_203_146_500;
 const DEFAULT_SLIDER_MIN = 0;
 const DEFAULT_SLIDER_MAX = 500_000_000;
+const MAX_SELECT_YEAR = 2050;
 
 export const getProjectIcon = (id: string, title?: string, className = 'w-3 h-3') => {
   const s = `${id} ${title || ''}`.toLowerCase();
@@ -163,8 +163,8 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
         isVariable: isVar,
         variableMin: varMin,
         variableMax: varMax,
-        startYear: Math.max(2025, Math.min(2035, startYear)),
-        durationYears: Math.max(1, Math.min(10, durationYears)),
+        startYear: Math.max(2025, Math.min(MAX_SELECT_YEAR, startYear)),
+        durationYears: Math.max(1, Math.min(25, durationYears)),
         totalCost: budgetVal,
         budget: budgetVal,
         description: p.description || defaultMatch?.description || '',
@@ -358,7 +358,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
         return Math.max(max, s + d - 1);
       }, 2030);
       const startYear = Math.max(2025, Math.min(2026, minStart));
-      const endYear = Math.min(2035, Math.max(2030, maxEnd));
+      const endYear = Math.min(MAX_SELECT_YEAR, Math.max(2030, maxEnd));
       const years = Array.from({ length: endYear - startYear + 1 }, (_, i) => startYear + i);
 
       let compoundTuition = baseRevenue;
@@ -402,7 +402,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
       const fundingGap = Math.max(0, totalInvestment - totalCapacity);
 
       let simCompound = baseRevenue;
-      const tuitionSimulations = YEARS.map((year) => {
+      const tuitionSimulations = years.map((year) => {
         const rate = rates[year] || 0;
         simCompound = simCompound * (1 + rate / 100);
         return {
@@ -562,8 +562,8 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
 
   const updateProjectPeriod = useCallback(
     (id: string, startYear: number, endYear: number) => {
-      const s = Math.max(2025, Math.min(2035, startYear));
-      const e = Math.max(s, Math.min(2035, endYear));
+      const s = Math.max(2025, Math.min(MAX_SELECT_YEAR, startYear));
+      const e = Math.max(s, Math.min(MAX_SELECT_YEAR, endYear));
       const duration = e - s + 1;
       commitProjectListChange((prev) =>
         prev.map((p) =>
@@ -673,9 +673,9 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
   }, []);
 
   const saveModalProject = useCallback((projectToSave: BudgetProject) => {
-    const s = Math.max(2025, Math.min(2035, projectToSave.startYear || 2026));
+    const s = Math.max(2025, Math.min(MAX_SELECT_YEAR, projectToSave.startYear || 2026));
     const duration = Math.max(1, projectToSave.durationYears || 1);
-    const e = Math.min(2035, s + duration - 1);
+    const e = Math.min(MAX_SELECT_YEAR, s + duration - 1);
     const finalDuration = e - s + 1;
     const periodStr = `${s}${finalDuration > 1 ? ` – ${e}` : ''}`;
     const budgetVal = Math.max(0, Number(projectToSave.totalCost ?? projectToSave.budget ?? 0) || 0);
@@ -754,10 +754,23 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
       return Math.max(max, s + d - 1);
     }, 2030);
     const startYear = Math.max(2025, Math.min(2026, minStart));
-    const endYear = Math.min(2035, Math.max(2030, maxEnd));
+    const endYear = Math.min(MAX_SELECT_YEAR, Math.max(2030, maxEnd));
     const count = endYear - startYear + 1;
     return Array.from({ length: count }, (_, i) => startYear + i);
   }, [projectsList]);
+
+  const selectableYears = useMemo(() => {
+    const maxCal = calendarYears[calendarYears.length - 1] || 2030;
+    const modalEnd = editingProject
+      ? (editingProject.startYear || 2026) + (editingProject.durationYears || 1) - 1
+      : 2030;
+    const maxOpt = Math.min(MAX_SELECT_YEAR, Math.max(2035, maxCal + 5, modalEnd + 2));
+    return Array.from({ length: maxOpt - 2025 + 1 }, (_, i) => 2025 + i);
+  }, [calendarYears, editingProject]);
+
+  const firstCalendarYear = calendarYears[0] ?? 2026;
+  const lastCalendarYear = calendarYears[calendarYears.length - 1] ?? 2030;
+  const calendarSpanLabel = `${firstCalendarYear}–${lastCalendarYear}`;
 
   const financialData = useMemo(() => {
     let accumulatedBalance = 0;
@@ -835,7 +848,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
 
   const tuitionSimulationRows = useMemo(() => {
     let compound = baseRevenue;
-    return YEARS.map((year) => {
+    return calendarYears.map((year) => {
       const rate = feeRates[year] || 0;
       compound = compound * (1 + rate / 100);
       const extraRevenue = Math.round(compound - baseRevenue);
@@ -845,7 +858,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
         extraRevenue,
       };
     });
-  }, [baseRevenue, feeRates]);
+  }, [baseRevenue, feeRates, calendarYears]);
 
   const cumulativeTuitionExtra = useMemo(() => {
     return tuitionSimulationRows.reduce((sum, r) => sum + r.extraRevenue, 0);
@@ -865,7 +878,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
       <div className="flex items-center justify-between pb-3 border-b border-slate-200 gap-3 flex-wrap">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs font-bold text-slate-600 uppercase tracking-wide">
-            Modulation des investissements 2026–2030
+            Modulation des investissements {calendarSpanLabel}
           </span>
           <span className="text-xs text-slate-400 hidden sm:inline">•</span>
           <span className="text-xs text-emerald-700 font-semibold bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
@@ -931,7 +944,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
           <div className="flex justify-between items-start gap-2">
             <div className="min-w-0 flex-1">
               <p className="text-[11px] text-slate-500 font-semibold uppercase tracking-wider mb-1">
-                Manque à gagner (Fin 2030)
+                Manque à gagner (Fin {lastCalendarYear})
               </p>
               <p
                 className={`text-lg sm:text-xl xl:text-2xl font-bold font-playfair tracking-tight whitespace-nowrap ${
@@ -1127,7 +1140,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
                         }}
                         className="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-400 cursor-pointer"
                       >
-                        {EXTENDED_YEARS.map((y) => (
+                        {selectableYears.map((y) => (
                           <option key={y} value={y}>{y}</option>
                         ))}
                       </select>
@@ -1146,7 +1159,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
                         }}
                         className="w-full px-2.5 py-1.5 text-xs font-semibold text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-hidden focus:ring-2 focus:ring-blue-500 disabled:bg-slate-100 disabled:text-slate-400 cursor-pointer"
                       >
-                        {EXTENDED_YEARS.filter((y) => y >= startY).map((y) => (
+                        {selectableYears.filter((y) => y >= startY).map((y) => (
                           <option key={y} value={y}>{y}</option>
                         ))}
                       </select>
@@ -1408,7 +1421,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
                   </tr>
                   <tr className="bg-slate-100/90 text-slate-900 font-bold">
                     <td colSpan={3} className="px-4 py-2.5 uppercase tracking-wider text-[11px] text-slate-700">
-                      Bilan Net à l&apos;horizon 2030 (Besoin de Financement Résiduel)
+                      Bilan Net à l&apos;horizon {lastCalendarYear} (Besoin de Financement Résiduel)
                     </td>
                     <td className="px-4 py-2.5 text-right font-extrabold text-emerald-700 whitespace-nowrap">
                       {formatCurrency(financialData.totalCapacity)}
@@ -1630,7 +1643,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
                       <span className="text-xs font-semibold text-orange-900 block">
                         Cumul généré
                       </span>
-                      <span className="text-[10px] text-orange-700">2026–2030</span>
+                      <span className="text-[10px] text-orange-700">{calendarSpanLabel}</span>
                     </div>
                     <span className="font-mono font-bold text-sm sm:text-base text-orange-700">
                       +{formatCurrency(cumulativeTuitionExtra)}
@@ -1685,7 +1698,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
                       {isAddingNew ? 'Ajouter un nouveau projet' : 'Modifier le projet d’investissement'}
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Planification budgétaire et programmation pluriannuelle 2026–2030
+                      Planification budgétaire et programmation pluriannuelle {calendarSpanLabel}
                     </p>
                   </div>
                 </div>
@@ -1897,7 +1910,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
                       }}
                       className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg font-semibold bg-white cursor-pointer"
                     >
-                      {EXTENDED_YEARS.map((y) => (
+                      {selectableYears.map((y) => (
                         <option key={y} value={y}>{y}</option>
                       ))}
                     </select>
@@ -1918,7 +1931,7 @@ export const AdminBudgetDashboard: React.FC<AdminBudgetDashboardProps> = ({
                       }}
                       className="w-full px-2.5 py-2 text-xs border border-slate-200 rounded-lg font-semibold bg-white cursor-pointer"
                     >
-                      {EXTENDED_YEARS.filter((y) => y >= (editingProject.startYear || 2026)).map((y) => (
+                      {selectableYears.filter((y) => y >= (editingProject.startYear || 2026)).map((y) => (
                         <option key={y} value={y}>{y}</option>
                       ))}
                     </select>

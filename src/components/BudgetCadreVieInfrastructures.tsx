@@ -233,10 +233,14 @@ export const BudgetCadreVieInfrastructures: React.FC<BudgetCadreVieInfrastructur
       return Math.max(max, s + d - 1);
     }, 2030);
     const startYear = Math.max(2025, Math.min(2026, minStart));
-    const endYear = Math.min(2035, Math.max(2030, maxEnd));
+    const endYear = Math.max(2030, maxEnd);
     const count = endYear - startYear + 1;
     return Array.from({ length: count }, (_, i) => startYear + i);
   }, [activeProjects]);
+
+  const firstYear = calendarYears[0] ?? 2026;
+  const lastYear = calendarYears[calendarYears.length - 1] ?? 2030;
+  const spanLabel = `${firstYear}–${lastYear}`;
 
   const timelineData = useMemo(() => {
     const tl =
@@ -423,7 +427,7 @@ export const BudgetCadreVieInfrastructures: React.FC<BudgetCadreVieInfrastructur
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1.5 min-w-0">
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
-                Manque à gagner / besoin de financement à l&apos;horizon 2030
+                Manque à gagner / besoin de financement à l&apos;horizon {lastYear}
               </p>
               <p className="text-2xl font-bold text-slate-900 tabular-nums whitespace-nowrap">
                 {formatCurrency(fundingGap)}
@@ -739,17 +743,42 @@ export const BudgetCadreVieInfrastructures: React.FC<BudgetCadreVieInfrastructur
             </div>
           </div>
 
-          {/* Section 4: Évolution des écolages (Centered Netlify Card) */}
+          {/* Section 4: Évolution des écolages (Centered Card, dynamically aligned with calendarYears) */}
           {(() => {
             const baseRev = Number(budgetData.tuitionBaseRevenue) || 1_203_146_500;
-            const simRows =
+            const rawSims =
               Array.isArray(budgetData.tuitionSimulations) && budgetData.tuitionSimulations.length > 0
                 ? budgetData.tuitionSimulations
                 : defaultBudgetData.tuitionSimulations;
-            const cumulativeExtra =
-              typeof budgetData.cumulativeTuition === 'number' && Number.isFinite(budgetData.cumulativeTuition)
-                ? budgetData.cumulativeTuition
-                : simRows.reduce((sum, r) => sum + (Number(r.revenue) || 0), 0);
+
+            const rateByYear = new Map<number, number>();
+            rawSims.forEach((r) => {
+              const yr = Number(r.year);
+              if (Number.isFinite(yr)) {
+                rateByYear.set(yr, Number(r.increase) || 0);
+              }
+            });
+
+            let compound = baseRev;
+            const simRows = calendarYears.map((yr) => {
+              const existing = rawSims.find((r) => Number(r.year) === yr);
+              const increase = rateByYear.get(yr) ?? 0;
+              compound = compound * (1 + increase / 100);
+              const revenue =
+                existing &&
+                typeof existing.revenue === 'number' &&
+                Number.isFinite(existing.revenue) &&
+                increase === (Number(existing.increase) || 0)
+                  ? Number(existing.revenue)
+                  : Math.round(compound - baseRev);
+              return {
+                year: yr,
+                increase,
+                revenue,
+              };
+            });
+
+            const cumulativeTuition = simRows.reduce((sum, r) => sum + (Number(r.revenue) || 0), 0);
 
             return (
               <div className="flex justify-center pt-1">
@@ -797,14 +826,14 @@ export const BudgetCadreVieInfrastructures: React.FC<BudgetCadreVieInfrastructur
                   </div>
 
                   <div className="flex items-center justify-between rounded-xl bg-emerald-50 border border-emerald-200/70 px-4 py-3 text-sm font-semibold text-emerald-800">
-                    <span>Cumul généré (2026–2030)</span>
+                    <span>Cumul généré ({spanLabel})</span>
                     <span className="font-bold tabular-nums whitespace-nowrap">
-                      {formatCurrency(cumulativeExtra)}
+                      {formatCurrency(cumulativeTuition)}
                     </span>
                   </div>
 
                   <p className="text-xs text-slate-500 leading-relaxed">
-                    Hypothèses de recettes complémentaires intégrées à la trajectoire budgétaire 2026–2030.
+                    Hypothèses de recettes complémentaires intégrées à la trajectoire budgétaire {spanLabel}.
                   </p>
                 </div>
               </div>

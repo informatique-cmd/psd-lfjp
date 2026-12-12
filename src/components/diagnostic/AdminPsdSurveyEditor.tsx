@@ -10,6 +10,8 @@ import { mergeAndSanitizePsdSurveyData } from './PsdSurveyDataContext';
 export interface AdminPsdSurveyEditorProps {
   psdSurveyData: PsdSurveyData;
   onChange: (updated: PsdSurveyData) => void;
+  defaultOpen?: boolean;
+  compact?: boolean;
 }
 
 const TONE_OPTIONS: Array<{ value: NonNullable<PsdScoreItem['tone']>; label: string }> = [
@@ -25,9 +27,11 @@ const TONE_OPTIONS: Array<{ value: NonNullable<PsdScoreItem['tone']>; label: str
 export const AdminPsdSurveyEditor: React.FC<AdminPsdSurveyEditorProps> = ({
   psdSurveyData,
   onChange,
+  defaultOpen = false,
+  compact = false,
 }) => {
   const { isPrivileged, showEditorControls } = usePrivilegedAccess();
-  const [isOpen, setIsOpen] = useState(false);
+  const [isOpen, setIsOpen] = useState(defaultOpen);
   const [audience, setAudience] = useState<'eleves' | 'parents'>('eleves');
   const [subTab, setSubTab] = useState<'synthese' | 'info' | 'offre' | 'priorites'>('synthese');
 
@@ -156,7 +160,7 @@ export const AdminPsdSurveyEditor: React.FC<AdminPsdSurveyEditorProps> = ({
 
   return (
     <div
-      className="mb-8 rounded-2xl border border-purple-200 bg-white p-4 sm:p-5 shadow-sm text-slate-800"
+      className={`${compact ? 'w-full' : 'mb-8'} rounded-2xl border border-purple-200 bg-white p-4 sm:p-5 shadow-sm text-slate-800`}
       data-interactive="true"
     >
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-purple-100 pb-3">

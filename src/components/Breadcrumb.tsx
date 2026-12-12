@@ -58,14 +58,15 @@ const BreadcrumbNav = () => {
   if (pathnames.length === 0) return null;
   
   const currentPath = '/' + pathnames.join('/');
+  const staticCurrent = routes[currentPath];
   const managedPage = managedPages.find((page) => normalizePageSlug(page.slug) === currentPath);
   const navItem = navItems.find((item) => normalizeNavPath(item.path) === currentPath);
-  let currentRoute = routes[currentPath] || (managedPage ? {
-    name: managedPage.title,
-    parent: managedPage.parent,
-  } : navItem ? {
-    name: navItem.label,
-  } : undefined);
+  let currentRoute = staticCurrent || managedPage || navItem
+    ? {
+        name: navItem?.label || managedPage?.menuLabel || managedPage?.title || staticCurrent?.name || 'Page',
+        parent: managedPage?.parent ?? staticCurrent?.parent,
+      }
+    : undefined;
 
   if (!currentRoute && (pathnames[0] === 'projets' || pathnames[0] === 'fiche-projet')) {
     currentRoute = {
@@ -104,11 +105,15 @@ const BreadcrumbNav = () => {
 
   while (parentPath && !visitedPaths.has(parentPath)) {
     visitedPaths.add(parentPath);
+    const staticParent = routes[parentPath];
     const managedParent = managedPages.find((page) => normalizePageSlug(page.slug) === parentPath);
-    const parentRoute = routes[parentPath] || (managedParent ? {
-      name: managedParent.title,
-      parent: managedParent.parent,
-    } : undefined);
+    const navParent = navItems.find((item) => normalizeNavPath(item.path) === parentPath);
+    const parentRoute = staticParent || managedParent || navParent
+      ? {
+          name: navParent?.label || managedParent?.menuLabel || managedParent?.title || staticParent?.name || 'Page',
+          parent: managedParent?.parent ?? staticParent?.parent,
+        }
+      : undefined;
 
     if (!parentRoute) break;
 

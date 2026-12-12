@@ -645,8 +645,8 @@ test('Budget project inputs and sliders have no 250M cap and recalculate 300M+ F
 
   const pageDataRaw = JSON.parse(readFileSync(resolve(rootDir, 'src/content/pageData.json'), 'utf-8'));
   const sumProjects = pageDataRaw.budgetData.projects.reduce((acc, p) => acc + (Number(p.totalCost) || 0), 0);
-  assert.equal(pageDataRaw.budgetData.projects.length, 8);
-  assert.equal(pageDataRaw.budgetData.summaryCards.totalInvestment, sumProjects, 'summaryCards.totalInvestment must equal sum of 8 budget projects');
+  assert.ok(pageDataRaw.budgetData.projects.length >= 8, 'pageData.json must preserve all budget projects (>= 8)');
+  assert.equal(pageDataRaw.budgetData.summaryCards.totalInvestment, sumProjects, 'summaryCards.totalInvestment must equal sum of all budget projects');
   assert.ok(sumProjects >= 688000000, 'Total budget investment must be >= 688 000 000 FCFA');
   assert.equal(
     pageDataRaw.budgetData.summaryCards.fundingGap,
@@ -791,4 +791,56 @@ test('SuperAdmin publish uses non-destructive 3-way merge, pageText syncs live a
   const sanitizerSrc = readFileSync(resolve(rootDir, 'src/lib/pageDataSanitizer.ts'), 'utf-8');
   assert.ok(sanitizerSrc.includes('diagnosticMeta'), 'pageDataSanitizer must sanitize and validate diagnosticMeta');
 });
+
+test('Évolution des écolages adapts dynamically beyond 2030/2035 and SuperAdmin manages every rubrique & sub-content', () => {
+  const publicBudget = readFileSync(resolve(rootDir, 'src/components/BudgetCadreVieInfrastructures.tsx'), 'utf-8');
+  assert.ok(publicBudget.includes('calendarYears'), 'BudgetCadreVieInfrastructures must derive calendarYears dynamically');
+  assert.ok(
+    publicBudget.includes('Math.max(2030, maxEnd)'),
+    'BudgetCadreVieInfrastructures must expand timeline past 2030 (2031+) without upper cutoff'
+  );
+  assert.ok(
+    publicBudget.includes('Cumul généré ({spanLabel})') && publicBudget.includes('Évolution des écolages'),
+    'Section 4 Évolution des écolages must display dynamic multi-year horizon'
+  );
+
+  const adminBudget = readFileSync(resolve(rootDir, 'src/components/admin/AdminBudgetDashboard.tsx'), 'utf-8');
+  assert.ok(adminBudget.includes('MAX_SELECT_YEAR = 2050'), 'AdminBudgetDashboard must remove the 2035 year ceiling');
+  assert.ok(adminBudget.includes('calendarYears'), 'AdminBudgetDashboard must derive tuitionSimulationRows over calendarYears');
+  assert.ok(
+    adminBudget.includes('calendarSpanLabel') && adminBudget.includes('lastCalendarYear'),
+    'AdminBudgetDashboard must use dynamic calendarSpanLabel and lastCalendarYear in labels'
+  );
+
+  const breadcrumbSrc = readFileSync(resolve(rootDir, 'src/components/Breadcrumb.tsx'), 'utf-8');
+  assert.ok(
+    breadcrumbSrc.includes('navItem?.label || managedPage?.menuLabel || managedPage?.title || staticCurrent?.name'),
+    'Breadcrumb must prioritize edited navItem label and managedPage metadata over static routes'
+  );
+
+  const surveyEditorSrc = readFileSync(resolve(rootDir, 'src/components/diagnostic/AdminPsdSurveyEditor.tsx'), 'utf-8');
+  assert.ok(
+    surveyEditorSrc.includes('defaultOpen = false') && surveyEditorSrc.includes('compact = false'),
+    'AdminPsdSurveyEditor must support defaultOpen and compact props for Admin embedding'
+  );
+  assert.ok(
+    surveyEditorSrc.includes('if (!isPrivileged || !showEditorControls)'),
+    'AdminPsdSurveyEditor must preserve privileged access control'
+  );
+
+  const adminSrc = readFileSync(resolve(rootDir, 'src/pages/Admin.tsx'), 'utf-8');
+  assert.ok(adminSrc.includes('syncRubriquesToNavItems'), 'Admin.tsx must sync rubriques directly to home.navItems');
+  assert.ok(adminSrc.includes('renderRubriqueIdentityEditor'), 'Admin.tsx must expose inline rubrique name/badge/description editors');
+  assert.ok(adminSrc.includes('clearPageTextOverrideKeys'), 'Admin.tsx must clear stale pageText overrides when headers are edited');
+  assert.ok(adminSrc.includes("id: 'sondage-psd'") && adminSrc.includes('<AdminPsdSurveyEditor'), 'Admin.tsx Rubrique 4 must embed AdminPsdSurveyEditor');
+  assert.ok(
+    adminSrc.includes("id: 'objectifs-actions'") && adminSrc.includes('renderAxisObjectivesAndActionsEditor'),
+    'Admin.tsx Rubrique 5 Axes 1-4 must expose full Objectives, Actions and /actions/:slug editor'
+  );
+  assert.ok(
+    adminSrc.includes('liveBudgetMillions') && !adminSrc.includes('Budget (688M)') && !adminSrc.includes('Budget d’amélioration (775 M FCFA)'),
+    'Admin.tsx Rubrique 5 must compute live budget millions and fiche counts dynamically'
+  );
+});
+
 
